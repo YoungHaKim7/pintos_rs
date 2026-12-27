@@ -111,7 +111,7 @@ pub unsafe fn process_create_initd(file_name: *const u8) -> Tid {
     unsafe {
         /* Make a copy of FILE_NAME.
         Otherwise there's a race between the caller and load(). */
-        let fn_copy = palloc_get_page(0) as *mut u8;
+        let fn_copy = palloc_get_page(0);
         if fn_copy.is_null() {
             return thread::TID_ERROR;
         }
@@ -185,12 +185,7 @@ pub unsafe fn process_fork(name: *const u8, if_: *mut IntrFrame) -> Tid {
             info,
         };
 
-        let tid = thread_create(
-            name,
-            PRI_DEFAULT,
-            Some(__do_fork),
-            &raw mut ctx as *mut ForkCtx as *mut (),
-        );
+        let tid = thread_create(name, PRI_DEFAULT, Some(__do_fork), (&raw mut ctx).cast());
         if tid == thread::TID_ERROR {
             free(info as *mut u8);
             return thread::TID_ERROR;
@@ -227,7 +222,7 @@ fn duplicate_pte(pte: *mut u64, va: *mut u8, aux: *mut u8) -> bool {
         let parent_page = pml4_get_page((*parent).pml4, va);
 
         /* 3. Allocate a new PAL_USER page for the child. */
-        let newpage = palloc_get_page(PAL_USER | PAL_ZERO) as *mut u8;
+        let newpage = palloc_get_page(PAL_USER | PAL_ZERO);
         if newpage.is_null() {
             return false;
         }
@@ -598,7 +593,7 @@ unsafe fn load(file_name: *mut u8, if_: *mut IntrFrame) -> bool {
 
             {
                 let mut save_ptr: *mut u8 = core::ptr::null_mut();
-                let delims = b" \0".as_ptr();
+                let delims = c" ".as_ptr().cast();
                 let mut token = strtok_r(file_name, delims, &raw mut save_ptr);
                 let mut i = 0;
                 while !token.is_null() {
@@ -625,7 +620,7 @@ unsafe fn load(file_name: *mut u8, if_: *mut IntrFrame) -> bool {
             /* Read and verify the executable header. */
             if file_read(
                 file,
-                &raw mut ehdr as *mut Elf64Hdr as *mut u8,
+                (&raw mut ehdr).cast::<u8>(),
                 core::mem::size_of::<Elf64Hdr>() as i32,
             ) != core::mem::size_of::<Elf64Hdr>() as i32
                 || ehdr.e_ident[..7] != *b"\x7fELF\x02\x01\x01"
@@ -641,7 +636,7 @@ unsafe fn load(file_name: *mut u8, if_: *mut IntrFrame) -> bool {
 
             /* Read program headers. */
             let mut file_ofs = ehdr.e_phoff as i64;
-            for i in 0..ehdr.e_phnum {
+            for _ in 0..ehdr.e_phnum {
                 let mut phdr: Elf64Phdr = core::mem::zeroed();
 
                 if file_ofs < 0 || file_ofs > file_length(file) as i64 {
@@ -651,7 +646,7 @@ unsafe fn load(file_name: *mut u8, if_: *mut IntrFrame) -> bool {
 
                 if file_read(
                     file,
-                    &raw mut phdr as *mut Elf64Phdr as *mut u8,
+                    (&raw mut phdr).cast::<u8>(),
                     core::mem::size_of::<Elf64Phdr>() as i32,
                 ) != core::mem::size_of::<Elf64Phdr>() as i32
                 {
@@ -758,17 +753,15 @@ unsafe fn validate_segment(phdr: *const Elf64Phdr, file: *mut File) -> bool {
         }
 
         /* The virtual memory region must both start and end
-        within the user address space range. */
+        within the user address space range, and cannot "wrap around"
+        across the kernel virtual address space. */
         if !is_user_vaddr((*phdr).p_vaddr) {
             return false;
         }
-        if !is_user_vaddr((*phdr).p_vaddr + (*phdr).p_memsz) {
+        let Some(end) = (*phdr).p_vaddr.checked_add((*phdr).p_memsz) else {
             return false;
-        }
-
-        /* The region cannot "wrap around" across the kernel
-        virtual address space. */
-        if (*phdr).p_vaddr + (*phdr).p_memsz < (*phdr).p_vaddr {
+        };
+        if !is_user_vaddr(end) {
             return false;
         }
 
@@ -801,9 +794,9 @@ unsafe fn load_segment(
         let mut zero_bytes = zero_bytes;
         let mut upage = upage;
 
-        crate::ASSERT!((read_bytes as u64 + zero_bytes as u64) % PGSIZE == 0);
+        crate::ASSERT!((read_bytes as u64 + zero_bytes as u64).is_multiple_of(PGSIZE));
         crate::ASSERT!(upage as u64 & (PGSIZE - 1) == 0);
-        crate::ASSERT!(ofs as u64 % PGSIZE == 0);
+        crate::ASSERT!((ofs as u64).is_multiple_of(PGSIZE));
 
         file_seek(file, ofs as i32);
         while read_bytes > 0 || zero_bytes > 0 {
@@ -818,7 +811,7 @@ unsafe fn load_segment(
             let page_zero_bytes = PGSIZE as u32 - page_read_bytes;
 
             /* Get a page of memory. */
-            let kpage = palloc_get_page(PAL_USER) as *mut u8;
+            let kpage = palloc_get_page(PAL_USER);
             if kpage.is_null() {
                 return false;
             }
@@ -856,7 +849,7 @@ unsafe fn setup_stack(if_: *mut IntrFrame) -> bool {
     unsafe {
         let mut success = false;
 
-        let kpage = palloc_get_page(PAL_USER | PAL_ZERO) as *mut u8;
+        let kpage = palloc_get_page(PAL_USER | PAL_ZERO);
         if !kpage.is_null() {
             success = install_page((USER_STACK - PGSIZE) as *mut u8, kpage, true);
             if success {

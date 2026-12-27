@@ -33,10 +33,10 @@ pub unsafe fn test_priority_donate_multiple2() {
         lock_acquire(&raw mut b);
 
         thread_create(
-            b"a\0".as_ptr(),
+            c"a".as_ptr().cast(),
             PRI_DEFAULT + 3,
             Some(a_thread_func),
-            &raw mut a as *mut Lock as *mut (),
+            (&raw mut a).cast(),
         );
         msg(
             "Main thread should have priority %d.  Actual priority: %d.",
@@ -47,17 +47,17 @@ pub unsafe fn test_priority_donate_multiple2() {
         );
 
         thread_create(
-            b"c\0".as_ptr(),
+            c"c".as_ptr().cast(),
             PRI_DEFAULT + 1,
             Some(c_thread_func),
             core::ptr::null_mut(),
         );
 
         thread_create(
-            b"b\0".as_ptr(),
+            c"b".as_ptr().cast(),
             PRI_DEFAULT + 5,
             Some(b_thread_func),
-            &raw mut b as *mut Lock as *mut (),
+            (&raw mut b).cast(),
         );
         msg(
             "Main thread should have priority %d.  Actual priority: %d.",
@@ -114,7 +114,5 @@ unsafe extern "C" fn b_thread_func(lock_: *mut ()) {
 }
 
 unsafe extern "C" fn c_thread_func(_aux: *mut ()) {
-    unsafe {
-        msg("Thread c finished.", &[]);
-    }
+    msg("Thread c finished.", &[]);
 }

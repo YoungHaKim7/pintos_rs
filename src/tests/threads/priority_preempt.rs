@@ -17,7 +17,7 @@ pub unsafe fn test_priority_preempt() {
         crate::ASSERT!(thread_get_priority() == PRI_DEFAULT);
 
         thread_create(
-            b"high-priority\0".as_ptr(),
+            c"high-priority".as_ptr().cast(),
             PRI_DEFAULT + 1,
             Some(simple_thread_func),
             core::ptr::null_mut(),

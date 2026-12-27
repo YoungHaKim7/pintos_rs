@@ -5,7 +5,7 @@ use crate::lib::random::random_init;
 use crate::lib::stdio::Arg;
 use crate::lib::stdlib::atoi;
 use crate::lib::string::{memset, strchr, strcmp, strnlen, strtok_r};
-use crate::threads::interrupt::{IntrLevel, intr_disable};
+use crate::threads::interrupt::IntrLevel;
 use crate::threads::loader::{LOADER_ARGS_LEN, ptov_arg_cnt, ptov_args};
 #[cfg(target_arch = "aarch64")]
 use crate::threads::pte::{PTE_KERN_RO, PTE_KERN_RW, PTE_L1_DEVICE_BLOCK, PTE_TABLE};
@@ -257,22 +257,26 @@ unsafe fn parse_options(mut argv: *mut *mut u8) -> *mut *mut u8 {
             let mut save_ptr: *mut u8 = core::ptr::null_mut();
             /* NB: byte-string literals need an explicit \0 to act
             as C strings. */
-            let name = strtok_r(arg, b"=\0".as_ptr(), &raw mut save_ptr);
-            let value = strtok_r(core::ptr::null_mut(), b"\0".as_ptr(), &raw mut save_ptr);
+            let name = strtok_r(arg, c"=".as_ptr().cast(), &raw mut save_ptr);
+            let value = strtok_r(
+                core::ptr::null_mut(),
+                c"".as_ptr().cast(),
+                &raw mut save_ptr,
+            );
 
-            if strcmp(name, b"-h\0".as_ptr()) == 0 {
+            if strcmp(name, c"-h".as_ptr().cast()) == 0 {
                 usage();
-            } else if strcmp(name, b"-q\0".as_ptr()) == 0 {
+            } else if strcmp(name, c"-q".as_ptr().cast()) == 0 {
                 POWER_OFF_WHEN_DONE = true;
-            } else if strcmp(name, b"-f\0".as_ptr()) == 0 {
+            } else if strcmp(name, c"-f".as_ptr().cast()) == 0 {
                 FORMAT_FILESYS = true;
-            } else if strcmp(name, b"-rs\0".as_ptr()) == 0 {
+            } else if strcmp(name, c"-rs".as_ptr().cast()) == 0 {
                 random_init(atoi(value) as u32);
-            } else if strcmp(name, b"-mlfqs\0".as_ptr()) == 0 {
+            } else if strcmp(name, c"-mlfqs".as_ptr().cast()) == 0 {
                 crate::threads::thread::THREAD_MLFQS = true;
-            } else if strcmp(name, b"-ul\0".as_ptr()) == 0 {
+            } else if strcmp(name, c"-ul".as_ptr().cast()) == 0 {
                 crate::threads::palloc::USER_PAGE_LIMIT = atoi(value) as usize;
-            } else if strcmp(name, b"-threads-tests\0".as_ptr()) == 0 {
+            } else if strcmp(name, c"-threads-tests".as_ptr().cast()) == 0 {
                 THREAD_TESTS = true;
             } else {
                 crate::PANIC!("unknown option `%s' (use -h for help)", Arg::Raw(name));
@@ -420,12 +424,14 @@ pub extern "C" fn power_off() -> ! {
         vprintf("Powering off...\n", &[]);
         crate::devices::serial::serial_flush();
         #[cfg(target_arch = "x86_64")]
-        crate::intrinsic::outw(0x604, 0x2000); /* Poweroff command for qemu */
+        {
+            crate::intrinsic::outw(0x604, 0x2000); /* Poweroff command for qemu */
+            loop {
+                core::hint::spin_loop();
+            }
+        }
         #[cfg(target_arch = "aarch64")]
         crate::intrinsic::psci_system_off();
-    }
-    loop {
-        core::hint::spin_loop();
     }
 }
 

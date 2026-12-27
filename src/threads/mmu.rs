@@ -170,17 +170,17 @@ mod arch {
         unsafe {
             for i in 0..PGENT_CNT as u32 {
                 let pte = ptov(*pdp.add(i as usize));
-                if pte & PTE_P != 0 {
-                    if !pt_for_each(
+                if pte & PTE_P != 0
+                    && !pt_for_each(
                         pte_addr(pte) as *mut u64,
                         func,
                         aux,
                         pml4_index,
                         pdp_index,
                         i,
-                    ) {
-                        return false;
-                    }
+                    )
+                {
+                    return false;
                 }
             }
             true
@@ -196,10 +196,10 @@ mod arch {
         unsafe {
             for i in 0..PGENT_CNT as u32 {
                 let pde = ptov(*pdp.add(i as usize));
-                if pde & PTE_P != 0 {
-                    if !pgdir_for_each(pte_addr(pde) as *mut u64, func, aux, pml4_index, i) {
-                        return false;
-                    }
+                if pde & PTE_P != 0
+                    && !pgdir_for_each(pte_addr(pde) as *mut u64, func, aux, pml4_index, i)
+                {
+                    return false;
                 }
             }
             true
@@ -210,10 +210,8 @@ mod arch {
         unsafe {
             for i in 0..PGENT_CNT as u32 {
                 let pdpe = ptov(*pml4.add(i as usize));
-                if pdpe & PTE_P != 0 {
-                    if !pdp_for_each(pte_addr(pdpe) as *mut u64, func, aux, i) {
-                        return false;
-                    }
+                if pdpe & PTE_P != 0 && !pdp_for_each(pte_addr(pdpe) as *mut u64, func, aux, i) {
+                    return false;
                 }
             }
             true

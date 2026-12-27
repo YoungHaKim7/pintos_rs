@@ -38,9 +38,7 @@ mod arch {
                 b'\n' => newline(),
                 0x0c => cls(),
                 0x08 => {
-                    if CX > 0 {
-                        CX -= 1;
-                    }
+                    CX = CX.saturating_sub(1);
                 }
                 b'\r' => CX = 0,
                 b'\t' => {
@@ -104,7 +102,7 @@ mod arch {
     unsafe fn move_cursor() {
         unsafe {
             let cp = (CX + COL_CNT * CY) as u16;
-            outw(0x3d4, 0x0e | ((cp >> 8) & 0xff) as u16);
+            outw(0x3d4, 0x0e | ((cp >> 8) & 0xff));
             outw(0x3d4, 0x0f | ((cp << 8) & 0xff00));
         }
     }

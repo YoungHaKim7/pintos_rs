@@ -21,7 +21,7 @@ mod arch {
     static mut KEY_CNT: i64 = 0;
 
     pub fn kbd_init() {
-        unsafe { intr_register_ext(0x21, keyboard_interrupt, b"8042 Keyboard\0".as_ptr()) };
+        unsafe { intr_register_ext(0x21, keyboard_interrupt, c"8042 Keyboard".as_ptr().cast()) };
     }
 
     pub fn kbd_print_stats() {
@@ -41,35 +41,35 @@ mod arch {
     static INVARIANT_KEYMAP: [Keymap; 9] = [
         Keymap {
             first_scancode: 0x01,
-            chars: b"\x1b\0".as_ptr(),
+            chars: c"\x1b".as_ptr().cast(),
         },
         Keymap {
             first_scancode: 0x0e,
-            chars: b"\x08\0".as_ptr(),
+            chars: c"\x08".as_ptr().cast(),
         },
         Keymap {
             first_scancode: 0x0f,
-            chars: b"\tQWERTYUIOP\0".as_ptr(),
+            chars: c"\tQWERTYUIOP".as_ptr().cast(),
         },
         Keymap {
             first_scancode: 0x1c,
-            chars: b"\r\0".as_ptr(),
+            chars: c"\r".as_ptr().cast(),
         },
         Keymap {
             first_scancode: 0x1e,
-            chars: b"ASDFGHJKL\0".as_ptr(),
+            chars: c"ASDFGHJKL".as_ptr().cast(),
         },
         Keymap {
             first_scancode: 0x2c,
-            chars: b"ZXCVBNM\0".as_ptr(),
+            chars: c"ZXCVBNM".as_ptr().cast(),
         },
         Keymap {
             first_scancode: 0x37,
-            chars: b"*\0".as_ptr(),
+            chars: c"*".as_ptr().cast(),
         },
         Keymap {
             first_scancode: 0x39,
-            chars: b" \0".as_ptr(),
+            chars: c" ".as_ptr().cast(),
         },
         Keymap {
             first_scancode: 0x00,
@@ -80,23 +80,23 @@ mod arch {
     static UNSHIFTED_KEYMAP: [Keymap; 6] = [
         Keymap {
             first_scancode: 0x02,
-            chars: b"1234567890-=\0".as_ptr(),
+            chars: c"1234567890-=".as_ptr().cast(),
         },
         Keymap {
             first_scancode: 0x1a,
-            chars: b"[]\0".as_ptr(),
+            chars: c"[]".as_ptr().cast(),
         },
         Keymap {
             first_scancode: 0x27,
-            chars: b";'`\0".as_ptr(),
+            chars: c";'`".as_ptr().cast(),
         },
         Keymap {
             first_scancode: 0x2b,
-            chars: b"\\\0".as_ptr(),
+            chars: c"\\".as_ptr().cast(),
         },
         Keymap {
             first_scancode: 0x33,
-            chars: b",./\0".as_ptr(),
+            chars: c",./".as_ptr().cast(),
         },
         Keymap {
             first_scancode: 0x00,
@@ -107,23 +107,23 @@ mod arch {
     static SHIFTED_KEYMAP: [Keymap; 6] = [
         Keymap {
             first_scancode: 0x02,
-            chars: b"!@#$%^&*()_+\0".as_ptr(),
+            chars: c"!@#$%^&*()_+".as_ptr().cast(),
         },
         Keymap {
             first_scancode: 0x1a,
-            chars: b"{}\0".as_ptr(),
+            chars: c"{}".as_ptr().cast(),
         },
         Keymap {
             first_scancode: 0x27,
-            chars: b":\"~\0".as_ptr(),
+            chars: c":\"~".as_ptr().cast(),
         },
         Keymap {
             first_scancode: 0x2b,
-            chars: b"|\0".as_ptr(),
+            chars: c"|".as_ptr().cast(),
         },
         Keymap {
             first_scancode: 0x33,
-            chars: b"<>?\0".as_ptr(),
+            chars: c"<>?".as_ptr().cast(),
         },
         Keymap {
             first_scancode: 0x00,
@@ -137,16 +137,14 @@ mod arch {
             let alt = *core::ptr::addr_of!(LEFT_ALT) || *core::ptr::addr_of!(RIGHT_ALT);
             let ctrl = *core::ptr::addr_of!(LEFT_CTRL) || *core::ptr::addr_of!(RIGHT_CTRL);
 
-            let mut code: u32;
-            let release: bool;
             let mut c: u8 = 0;
 
-            code = inb(DATA_REG) as u32;
+            let mut code = inb(DATA_REG) as u32;
             if code == 0xe0 {
                 code = (code << 8) | inb(DATA_REG) as u32;
             }
 
-            release = (code & 0x80) != 0;
+            let release = (code & 0x80) != 0;
             code &= !0x80u32;
 
             if code == 0x3a {
@@ -159,7 +157,7 @@ mod arch {
                 || (shift && map_key(&SHIFTED_KEYMAP, code, &mut c))
             {
                 if !release {
-                    if ctrl && c >= 0x40 && c < 0x60 {
+                    if ctrl && (0x40..0x60).contains(&c) {
                         c -= 0x40;
                     } else if shift == *core::ptr::addr_of!(CAPS_LOCK) {
                         c = c.to_ascii_lowercase();

@@ -14,10 +14,10 @@ mod arch {
     };
 
     const IO_BASE: u16 = 0x3f8;
-    const RBR_REG: u16 = IO_BASE + 0;
-    const THR_REG: u16 = IO_BASE + 0;
+    const RBR_REG: u16 = IO_BASE;
+    const THR_REG: u16 = IO_BASE;
     const IER_REG: u16 = IO_BASE + 1;
-    const LS_REG: u16 = IO_BASE + 0;
+    const LS_REG: u16 = IO_BASE;
     const MS_REG: u16 = IO_BASE + 1;
     const IIR_REG: u16 = IO_BASE + 2;
     const FCR_REG: u16 = IO_BASE + 2;
@@ -62,7 +62,7 @@ mod arch {
             }
             debug_assert!(MODE == Mode::Poll);
 
-            intr_register_ext(0x20 + 4, serial_interrupt, b"serial\0".as_ptr());
+            intr_register_ext(0x20 + 4, serial_interrupt, c"serial".as_ptr().cast());
             MODE = Mode::Queue;
             let old_level = intr_disable();
             write_ier();
@@ -117,7 +117,7 @@ mod arch {
             let base_rate: i32 = 1843200 / 16;
             let divisor: u16 = (base_rate / bps) as u16;
 
-            debug_assert!(bps >= 300 && bps <= 115200);
+            debug_assert!((300..=115200).contains(&bps));
 
             outb(LCR_REG, LCR_N81 | LCR_DLAB);
             outb(LS_REG, (divisor & 0xff) as u8);
@@ -238,7 +238,7 @@ mod arch {
             }
             debug_assert!(MODE == Mode::Poll);
 
-            intr_register_ext(IRQ_UART0 as u8, serial_interrupt, b"pl011\0".as_ptr());
+            intr_register_ext(IRQ_UART0 as u8, serial_interrupt, c"pl011".as_ptr().cast());
             MODE = Mode::Queue;
             let old_level = intr_disable();
             write_imsc();

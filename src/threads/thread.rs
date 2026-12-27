@@ -11,7 +11,7 @@ use crate::{
     lib::{
         kernel::list::{
             List, ListElem, list_empty, list_entry, list_init, list_insert_ordered, list_pop_front,
-            list_push_back, list_remove,
+            list_push_back,
         },
         string::{memset, strlcpy},
     },
@@ -223,7 +223,7 @@ pub unsafe fn thread_init() {
 
         /* Set up a thread structure for the running thread. */
         INITIAL_THREAD = running_thread();
-        init_thread(INITIAL_THREAD, b"main\0".as_ptr(), PRI_DEFAULT);
+        init_thread(INITIAL_THREAD, c"main".as_ptr().cast(), PRI_DEFAULT);
         (*INITIAL_THREAD).status = ThreadStatus::Running;
         (*INITIAL_THREAD).tid = allocate_tid();
     }
@@ -237,7 +237,7 @@ pub unsafe fn thread_start() {
         let mut idle_started = Semaphore::EMPTY;
         sema_init(&raw mut idle_started, 0);
         thread_create(
-            b"idle\0".as_ptr(),
+            c"idle".as_ptr().cast(),
             PRI_MIN,
             Some(idle),
             &mut idle_started as *mut Semaphore as *mut (),
@@ -274,7 +274,8 @@ pub unsafe fn thread_tick() {
             /* Once per second: recalculate load_avg and every
             thread's recent_cpu. */
             let ticks = crate::devices::timer::timer_ticks();
-            if ticks > 0 && (ticks as u64) % crate::devices::timer::TIMER_FREQ as u64 == 0 {
+            if ticks > 0 && (ticks as u64).is_multiple_of(crate::devices::timer::TIMER_FREQ as u64)
+            {
                 mlfqs_update_load_avg();
                 mlfqs_foreach_update_recent_cpu();
             }
@@ -331,7 +332,7 @@ pub unsafe fn thread_create(
 
         /* Call kernel_thread(function, aux) when scheduled. */
         (*t).tf.init_kernel_thread(
-            kernel_thread as usize as u64,
+            kernel_thread as *const () as usize as u64,
             function.map(|f| f as usize).unwrap_or(0) as u64,
             aux as u64,
         );
@@ -385,9 +386,7 @@ pub unsafe fn thread_unblock(t: *mut Thread) {
 
 #[inline]
 unsafe fn intr_enable_if(old: IntrLevel) {
-    unsafe {
-        crate::threads::interrupt::intr_set_level(old);
-    }
+    crate::threads::interrupt::intr_set_level(old);
 }
 
 /* Returns the name of the running thread. */
@@ -613,7 +612,7 @@ fn fp_div_int(x: i64, n: i64) -> i64 {
 
 #[inline]
 fn fp_mul(x: i64, y: i64) -> i64 {
-    ((x as i128) * (y as i128) >> FSHIFT) as i64
+    (((x as i128) * (y as i128)) >> FSHIFT) as i64
 }
 
 #[inline]
@@ -758,7 +757,7 @@ unsafe extern "C" fn kernel_thread(function: *mut (), aux: *mut ()) {
 NAME. */
 unsafe fn init_thread(t: *mut Thread, name: *const u8, priority: i32) {
     unsafe {
-        crate::ASSERT!(PRI_MIN <= priority && priority <= PRI_MAX);
+        crate::ASSERT!((PRI_MIN..=PRI_MAX).contains(&priority));
         crate::ASSERT!(!name.is_null());
 
         memset(t as *mut u8, 0, core::mem::size_of::<Thread>());

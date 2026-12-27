@@ -36,7 +36,7 @@ mod arch {
 
     extern "C" fn kill(f: *mut IntrFrame) {
         unsafe {
-            match (*f).cs as u16 {
+            match (*f).cs {
                 SEL_UCSEG => {
                     printf!(
                         "%s: dying due to interrupt %#04llx (%s).\n",
@@ -114,73 +114,85 @@ mod arch {
                 3,
                 IntrLevel::On,
                 kill,
-                b"#BP Breakpoint Exception\0".as_ptr(),
+                c"#BP Breakpoint Exception".as_ptr().cast(),
             );
             intr_register_int(
                 4,
                 3,
                 IntrLevel::On,
                 kill,
-                b"#OF Overflow Exception\0".as_ptr(),
+                c"#OF Overflow Exception".as_ptr().cast(),
             );
             intr_register_int(
                 5,
                 3,
                 IntrLevel::On,
                 kill,
-                b"#BR BOUND Range Exceeded Exception\0".as_ptr(),
+                c"#BR BOUND Range Exceeded Exception".as_ptr().cast(),
             );
 
-            intr_register_int(0, 0, IntrLevel::On, kill, b"#DE Divide Error\0".as_ptr());
-            intr_register_int(1, 0, IntrLevel::On, kill, b"#DB Debug Exception\0".as_ptr());
+            intr_register_int(
+                0,
+                0,
+                IntrLevel::On,
+                kill,
+                c"#DE Divide Error".as_ptr().cast(),
+            );
+            intr_register_int(
+                1,
+                0,
+                IntrLevel::On,
+                kill,
+                c"#DB Debug Exception".as_ptr().cast(),
+            );
             intr_register_int(
                 6,
                 0,
                 IntrLevel::On,
                 kill,
-                b"#UD Invalid Opcode Exception\0".as_ptr(),
+                c"#UD Invalid Opcode Exception".as_ptr().cast(),
             );
             intr_register_int(
                 7,
                 0,
                 IntrLevel::On,
                 kill,
-                b"#NM Device Not Available Exception\0".as_ptr(),
+                c"#NM Device Not Available Exception".as_ptr().cast(),
             );
             intr_register_int(
                 11,
                 0,
                 IntrLevel::On,
                 kill,
-                b"#NP Segment Not Present\0".as_ptr(),
+                c"#NP Segment Not Present".as_ptr().cast(),
             );
             intr_register_int(
                 12,
                 0,
                 IntrLevel::On,
                 kill,
-                b"#SS Stack Fault Exception\0".as_ptr(),
+                c"#SS Stack Fault Exception".as_ptr().cast(),
             );
             intr_register_int(
                 13,
                 0,
                 IntrLevel::On,
                 kill,
-                b"#GP General Protection Exception\0".as_ptr(),
+                c"#GP General Protection Exception".as_ptr().cast(),
             );
             intr_register_int(
                 16,
                 0,
                 IntrLevel::On,
                 kill,
-                b"#MF x87 FPU Floating-Point Error\0".as_ptr(),
+                c"#MF x87 FPU Floating-Point Error".as_ptr().cast(),
             );
             intr_register_int(
                 19,
                 0,
                 IntrLevel::On,
                 kill,
-                b"#XF SIMD Floating-Point Exception\0".as_ptr(),
+                c"#XF SIMD Floating-Point Exception".as_ptr().cast(),
             );
 
             intr_register_int(
@@ -188,7 +200,7 @@ mod arch {
                 0,
                 IntrLevel::Off,
                 page_fault,
-                b"#PF Page-Fault Exception\0".as_ptr(),
+                c"#PF Page-Fault Exception".as_ptr().cast(),
             );
         }
     }

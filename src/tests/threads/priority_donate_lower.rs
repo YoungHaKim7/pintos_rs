@@ -26,10 +26,10 @@ pub unsafe fn test_priority_donate_lower() {
         lock_init(&raw mut lock);
         lock_acquire(&raw mut lock);
         thread_create(
-            b"acquire\0".as_ptr(),
+            c"acquire".as_ptr().cast(),
             PRI_DEFAULT + 10,
             Some(acquire_thread_func),
-            &raw mut lock as *mut Lock as *mut (),
+            (&raw mut lock).cast(),
         );
         msg(
             "Main thread should have priority %d.  Actual priority: %d.",

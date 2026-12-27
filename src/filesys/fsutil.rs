@@ -44,7 +44,7 @@ pub unsafe fn fsutil_cat(argv: *mut *mut u8) {
         if file.is_null() {
             crate::PANIC!("%s: open failed", Arg::Raw(file_name));
         }
-        let buffer = palloc_get_page(PAL_ASSERT) as *mut u8;
+        let buffer = palloc_get_page(PAL_ASSERT);
         loop {
             let pos = file_tell(file);
             let n = file_read(file, buffer, crate::threads::vaddr::PGSIZE as i32);
@@ -110,7 +110,7 @@ pub unsafe fn fsutil_put(argv: *mut *mut u8) {
         /* Read the file size. */
         disk_read(src, SECTOR, buffer);
         SECTOR += 1;
-        if crate::lib::string::memcmp(buffer, b"PUT\0".as_ptr(), 4) != 0 {
+        if crate::lib::string::memcmp(buffer, c"PUT".as_ptr().cast(), 4) != 0 {
             crate::PANIC!(
                 "%s: missing PUT signature on scratch disk",
                 Arg::Raw(file_name)
@@ -197,7 +197,7 @@ pub unsafe fn fsutil_get(argv: *mut *mut u8) {
 
         /* Write the size to sector 0. */
         crate::lib::string::memset(buffer, 0, DISK_SECTOR_SIZE);
-        crate::lib::string::memcpy(buffer, b"GET\0".as_ptr(), 4);
+        crate::lib::string::memcpy(buffer, c"GET".as_ptr().cast(), 4);
         *(buffer.add(4) as *mut i32) = size;
         disk_write(dst, SECTOR, buffer);
         SECTOR += 1;

@@ -11,9 +11,7 @@ static mut INITED: bool = false;
 /* Swaps the bytes pointed to by A and B. */
 unsafe fn swap_byte(a: *mut u8, b: *mut u8) {
     unsafe {
-        let t = *a;
-        *a = *b;
-        *b = t;
+        core::ptr::swap(a, b);
     }
 }
 

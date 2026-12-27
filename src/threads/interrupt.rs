@@ -222,7 +222,7 @@ mod arch {
 
             for i in 0..INTR_CNT {
                 make_intr_gate(&raw mut IDT[i], INTR_STUBS[i], 0);
-                INTR_NAMES[i] = b"unknown\0".as_ptr();
+                INTR_NAMES[i] = c"unknown".as_ptr().cast();
             }
 
             ltr(SEL_TSS);
@@ -230,25 +230,25 @@ mod arch {
             IDT_DESC.address = core::ptr::addr_of_mut!(IDT) as u64;
             lidt(core::ptr::addr_of!(IDT_DESC));
 
-            INTR_NAMES[0] = b"#DE Divide Error\0".as_ptr();
-            INTR_NAMES[1] = b"#DB Debug Exception\0".as_ptr();
-            INTR_NAMES[2] = b"NMI Interrupt\0".as_ptr();
-            INTR_NAMES[3] = b"#BP Breakpoint Exception\0".as_ptr();
-            INTR_NAMES[4] = b"#OF Overflow Exception\0".as_ptr();
-            INTR_NAMES[5] = b"#BR BOUND Range Exceeded Exception\0".as_ptr();
-            INTR_NAMES[6] = b"#UD Invalid Opcode Exception\0".as_ptr();
-            INTR_NAMES[7] = b"#NM Device Not Available Exception\0".as_ptr();
-            INTR_NAMES[8] = b"#DF Double Fault Exception\0".as_ptr();
-            INTR_NAMES[9] = b"Coprocessor Segment Overrun\0".as_ptr();
-            INTR_NAMES[10] = b"#TS Invalid TSS Exception\0".as_ptr();
-            INTR_NAMES[11] = b"#NP Segment Not Present\0".as_ptr();
-            INTR_NAMES[12] = b"#SS Stack Fault Exception\0".as_ptr();
-            INTR_NAMES[13] = b"#GP General Protection Exception\0".as_ptr();
-            INTR_NAMES[14] = b"#PF Page-Fault Exception\0".as_ptr();
-            INTR_NAMES[16] = b"#MF x87 FPU Floating-Point Error\0".as_ptr();
-            INTR_NAMES[17] = b"#AC Alignment Check Exception\0".as_ptr();
-            INTR_NAMES[18] = b"#MC Machine-Check Exception\0".as_ptr();
-            INTR_NAMES[19] = b"#XF SIMD Floating-Point Exception\0".as_ptr();
+            INTR_NAMES[0] = c"#DE Divide Error".as_ptr().cast();
+            INTR_NAMES[1] = c"#DB Debug Exception".as_ptr().cast();
+            INTR_NAMES[2] = c"NMI Interrupt".as_ptr().cast();
+            INTR_NAMES[3] = c"#BP Breakpoint Exception".as_ptr().cast();
+            INTR_NAMES[4] = c"#OF Overflow Exception".as_ptr().cast();
+            INTR_NAMES[5] = c"#BR BOUND Range Exceeded Exception".as_ptr().cast();
+            INTR_NAMES[6] = c"#UD Invalid Opcode Exception".as_ptr().cast();
+            INTR_NAMES[7] = c"#NM Device Not Available Exception".as_ptr().cast();
+            INTR_NAMES[8] = c"#DF Double Fault Exception".as_ptr().cast();
+            INTR_NAMES[9] = c"Coprocessor Segment Overrun".as_ptr().cast();
+            INTR_NAMES[10] = c"#TS Invalid TSS Exception".as_ptr().cast();
+            INTR_NAMES[11] = c"#NP Segment Not Present".as_ptr().cast();
+            INTR_NAMES[12] = c"#SS Stack Fault Exception".as_ptr().cast();
+            INTR_NAMES[13] = c"#GP General Protection Exception".as_ptr().cast();
+            INTR_NAMES[14] = c"#PF Page-Fault Exception".as_ptr().cast();
+            INTR_NAMES[16] = c"#MF x87 FPU Floating-Point Error".as_ptr().cast();
+            INTR_NAMES[17] = c"#AC Alignment Check Exception".as_ptr().cast();
+            INTR_NAMES[18] = c"#MC Machine-Check Exception".as_ptr().cast();
+            INTR_NAMES[19] = c"#XF SIMD Floating-Point Exception".as_ptr().cast();
         }
     }
 
@@ -281,7 +281,7 @@ mod arch {
 
     pub unsafe fn intr_register_ext(vec_no: u8, handler: IntrHandlerFunc, name: *const u8) {
         unsafe {
-            crate::ASSERT!(vec_no >= 0x20 && vec_no <= 0x2f);
+            crate::ASSERT!((0x20..=0x2f).contains(&vec_no));
             register_handler(vec_no, 0, IntrLevel::Off, handler, name);
         }
     }
@@ -332,7 +332,7 @@ mod arch {
     }
 
     unsafe fn pic_end_of_interrupt(irq: i32) {
-        crate::ASSERT!(irq >= 0x20 && irq < 0x30);
+        crate::ASSERT!((0x20..0x30).contains(&irq));
 
         unsafe {
             outb(0x20, 0x20);
@@ -648,7 +648,7 @@ mod arch {
         unsafe {
             for i in 0..INTR_CNT {
                 INTR_HANDLERS[i] = None;
-                INTR_NAMES[i] = b"unknown\0".as_ptr();
+                INTR_NAMES[i] = c"unknown".as_ptr().cast();
             }
 
             /* Install exception vector table into VBAR_EL1. */

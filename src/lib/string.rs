@@ -24,6 +24,7 @@ pub unsafe fn memchr(buffer: *const u8, c: u8, size: usize) -> *mut u8 {
 /* Copies SIZE bytes from SRC to DST, which must not overlap.
 Returns DST. */
 #[unsafe(no_mangle)]
+#[allow(suspicious_runtime_symbol_definitions)]
 pub unsafe extern "C" fn memcpy(dst_: *mut u8, src_: *const u8, size: usize) -> *mut u8 {
     unsafe {
         // Rust codegen may lower struct copies to compiler_builtins'
@@ -75,6 +76,7 @@ zero based on the first differing bytes. */
 /* Exported under the C symbol name: core's slice comparison (and any
 compiler_builtins lowering) expects to link against `memcmp`. */
 #[unsafe(no_mangle)]
+#[allow(suspicious_runtime_symbol_definitions)]
 pub unsafe extern "C" fn memcmp(a_: *const u8, b_: *const u8, size: usize) -> i32 {
     unsafe {
         let mut a = a_;
@@ -95,6 +97,7 @@ pub unsafe extern "C" fn memcmp(a_: *const u8, b_: *const u8, size: usize) -> i3
 
 /* Sets the SIZE bytes starting at P to C.  Returns P. */
 #[unsafe(no_mangle)]
+#[allow(suspicious_runtime_symbol_definitions)]
 pub unsafe extern "C" fn memset(p_: *mut u8, c: u8, size: usize) -> *mut u8 {
     unsafe {
         let mut p = p_;

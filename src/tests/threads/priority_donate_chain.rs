@@ -43,8 +43,8 @@ pub unsafe fn test_priority_donate_chain() {
 
         thread_set_priority(PRI_MIN);
 
-        for i in 0..NESTING_DEPTH - 1 {
-            lock_init(&raw mut locks[i]);
+        for lock in &mut locks {
+            lock_init(lock);
         }
 
         lock_acquire(&raw mut locks[0]);
@@ -65,7 +65,7 @@ pub unsafe fn test_priority_donate_chain() {
                 name.as_ptr(),
                 thread_priority,
                 Some(donor_thread_func),
-                &raw mut lock_pairs[i] as *mut LockPair as *mut (),
+                (&raw mut lock_pairs[i]).cast(),
             );
             msg(
                 "%s should have priority %d.  Actual priority: %d.",

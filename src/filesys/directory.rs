@@ -111,12 +111,7 @@ unsafe fn lookup(dir: *const Dir, name: *const u8, ep: *mut DirEntry, ofsp: *mut
         crate::ASSERT!(!name.is_null());
 
         let mut ofs: i32 = 0;
-        while inode_read_at(
-            (*dir).inode,
-            &raw mut e as *mut DirEntry as *mut u8,
-            entry_size,
-            ofs,
-        ) == entry_size
+        while inode_read_at((*dir).inode, (&raw mut e).cast::<u8>(), entry_size, ofs) == entry_size
         {
             if e.in_use && strcmp(name, e.name.as_ptr()) == 0 {
                 if !ep.is_null() {
@@ -164,7 +159,6 @@ pub unsafe fn dir_add(dir: *mut Dir, name: *const u8, inode_sector: DiskSector) 
     unsafe {
         let mut e = DirEntry::EMPTY;
         let mut ofs: i32 = 0;
-        let mut success = false;
 
         let entry_size = core::mem::size_of::<DirEntry>() as i32;
 
@@ -189,12 +183,7 @@ pub unsafe fn dir_add(dir: *mut Dir, name: *const u8, inode_sector: DiskSector) 
         file.  Otherwise, we'd need to verify that we didn't get a
         short read due to something intermittent such as low
         memory. */
-        while inode_read_at(
-            (*dir).inode,
-            &raw mut e as *mut DirEntry as *mut u8,
-            entry_size,
-            ofs,
-        ) == entry_size
+        while inode_read_at((*dir).inode, (&raw mut e).cast::<u8>(), entry_size, ofs) == entry_size
         {
             if !e.in_use {
                 break;
@@ -206,14 +195,7 @@ pub unsafe fn dir_add(dir: *mut Dir, name: *const u8, inode_sector: DiskSector) 
         e.in_use = true;
         strlcpy(e.name.as_mut_ptr(), name, e.name.len());
         e.inode_sector = inode_sector;
-        success = inode_write_at(
-            (*dir).inode,
-            &raw const e as *const DirEntry as *const u8,
-            entry_size,
-            ofs,
-        ) == entry_size;
-
-        success
+        inode_write_at((*dir).inode, (&raw const e).cast::<u8>(), entry_size, ofs) == entry_size
     }
 }
 
@@ -223,8 +205,6 @@ if there is no file with the given NAME. */
 pub unsafe fn dir_remove(dir: *mut Dir, name: *const u8) -> bool {
     unsafe {
         let mut e = DirEntry::EMPTY;
-        let mut inode: *mut Inode = core::ptr::null_mut();
-        let mut success = false;
         let mut ofs: i32 = 0;
 
         let entry_size = core::mem::size_of::<DirEntry>() as i32;
@@ -238,19 +218,14 @@ pub unsafe fn dir_remove(dir: *mut Dir, name: *const u8) -> bool {
         }
 
         /* Open inode. */
-        inode = inode_open(e.inode_sector);
+        let inode = inode_open(e.inode_sector);
         if inode.is_null() {
             return false;
         }
 
         /* Erase directory entry. */
         e.in_use = false;
-        if inode_write_at(
-            (*dir).inode,
-            &raw const e as *const DirEntry as *const u8,
-            entry_size,
-            ofs,
-        ) != entry_size
+        if inode_write_at((*dir).inode, (&raw const e).cast::<u8>(), entry_size, ofs) != entry_size
         {
             inode_close(inode);
             return false;
@@ -258,10 +233,8 @@ pub unsafe fn dir_remove(dir: *mut Dir, name: *const u8) -> bool {
 
         /* Remove inode. */
         inode_remove(inode);
-        success = true;
-
         inode_close(inode);
-        success
+        true
     }
 }
 
@@ -275,7 +248,7 @@ pub unsafe fn dir_readdir(dir: *mut Dir, name: *mut u8) -> bool {
 
         while inode_read_at(
             (*dir).inode,
-            &raw mut e as *mut DirEntry as *mut u8,
+            (&raw mut e).cast::<u8>(),
             entry_size,
             (*dir).pos,
         ) == entry_size

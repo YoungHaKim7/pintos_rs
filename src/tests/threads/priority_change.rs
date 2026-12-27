@@ -14,7 +14,7 @@ pub unsafe fn test_priority_change() {
 
         msg("Creating a high-priority thread 2.", &[]);
         thread_create(
-            b"thread 2\0".as_ptr(),
+            c"thread 2".as_ptr().cast(),
             PRI_DEFAULT + 1,
             Some(changing_thread),
             core::ptr::null_mut(),

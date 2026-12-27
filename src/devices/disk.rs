@@ -38,7 +38,7 @@ mod arch {
     };
 
     unsafe fn reg_data(c: *const Channel) -> u16 {
-        unsafe { (*c).reg_base + 0 }
+        unsafe { (*c).reg_base }
     }
     unsafe fn reg_error(c: *const Channel) -> u16 {
         unsafe { (*c).reg_base + 1 }
@@ -125,8 +125,9 @@ mod arch {
 
     pub fn disk_init() {
         unsafe {
+            let channels = (&raw mut CHANNELS).cast::<Channel>();
             for chan_no in 0..CHANNEL_CNT {
-                let c = core::ptr::addr_of_mut!(CHANNELS[chan_no]);
+                let c = channels.add(chan_no);
 
                 set_channel_name(c, chan_no);
                 match chan_no {
@@ -180,7 +181,7 @@ mod arch {
         unsafe {
             for chan_no in 0..CHANNEL_CNT {
                 for dev_no in 0..2 {
-                    let d = disk_get(chan_no as i32, dev_no as i32);
+                    let d = disk_get(chan_no as i32, dev_no);
                     if !d.is_null() && (*d).is_ata {
                         vprintf(
                             "%s: %lld reads, %lld writes\n",
@@ -270,7 +271,7 @@ mod arch {
         unsafe {
             let mut present = [false; 2];
 
-            for dev_no in 0..2 {
+            for (dev_no, is_present) in present.iter_mut().enumerate() {
                 let d = core::ptr::addr_of_mut!((*c).devices[dev_no]);
 
                 select_device(d);
@@ -284,7 +285,7 @@ mod arch {
                 outb(reg_nsect(c), 0x55);
                 outb(reg_lbal(c), 0xaa);
 
-                present[dev_no] = inb(reg_nsect(c)) == 0x55 && inb(reg_lbal(c)) == 0xaa;
+                *is_present = inb(reg_nsect(c)) == 0x55 && inb(reg_lbal(c)) == 0xaa;
             }
 
             outb(reg_ctl(c), 0);
@@ -506,8 +507,9 @@ mod arch {
 
     extern "C" fn interrupt_handler(f: *mut IntrFrame) {
         unsafe {
+            let channels = (&raw mut CHANNELS).cast::<Channel>();
             for chan_no in 0..CHANNEL_CNT {
-                let c = core::ptr::addr_of_mut!(CHANNELS[chan_no]);
+                let c = channels.add(chan_no);
                 if (*f).vec_no as usize == (*c).irq as usize {
                     if (*c).expecting_interrupt {
                         inb(reg_status(c));
@@ -552,14 +554,14 @@ mod arch {
                 3,
                 IntrLevel::Off,
                 inspect_read_cnt,
-                b"Inspect Disk Read Count\0".as_ptr(),
+                c"Inspect Disk Read Count".as_ptr().cast(),
             );
             intr_register_int(
                 0x44,
                 3,
                 IntrLevel::Off,
                 inspect_write_cnt,
-                b"Inspect Disk Write Count\0".as_ptr(),
+                c"Inspect Disk Write Count".as_ptr().cast(),
             );
         }
     }
@@ -885,9 +887,9 @@ mod arch {
 
     pub fn disk_init() {
         unsafe {
-            for idx in 0..4 {
-                DISKS[idx].name = slot_name(idx);
-                DISKS[idx].present = false;
+            for (idx, disk) in DISKS.iter_mut().enumerate() {
+                disk.name = slot_name(idx);
+                disk.present = false;
             }
 
             /* Scan all 32 VirtIO-MMIO slots on QEMU `virt`. */
@@ -937,17 +939,18 @@ mod arch {
                     memcpy(serial.as_mut_ptr(), dma_data, 20);
                 }
 
-                if let Some(desired) = parse_slot_from_serial(&serial) {
-                    if desired != target && !DISKS[desired].present {
-                        /* Move descriptor to its requested Pintos slot. */
-                        let moved = core::ptr::read(&raw const DISKS[target]);
-                        DISKS[target].present = false;
-                        DISKS[desired] = moved;
-                        DISKS[desired].name = slot_name(desired);
-                        lock_init(&raw mut DISKS[desired].lock);
-                        sema_init(&raw mut DISKS[desired].completion_wait, 0);
-                        target = desired;
-                    }
+                if let Some(desired) = parse_slot_from_serial(&serial)
+                    && desired != target
+                    && !DISKS[desired].present
+                {
+                    /* Move descriptor to its requested Pintos slot. */
+                    let moved = core::ptr::read(&raw const DISKS[target]);
+                    DISKS[target].present = false;
+                    DISKS[desired] = moved;
+                    DISKS[desired].name = slot_name(desired);
+                    lock_init(&raw mut DISKS[desired].lock);
+                    sema_init(&raw mut DISKS[desired].completion_wait, 0);
+                    target = desired;
                 }
 
                 print_disk_banner(&DISKS[target], &serial);
@@ -957,8 +960,7 @@ mod arch {
 
     pub fn disk_print_stats() {
         unsafe {
-            for idx in 0..4 {
-                let d = &DISKS[idx];
+            for d in &DISKS {
                 if d.present {
                     vprintf(
                         "%s: %lld reads, %lld writes\n",
@@ -976,7 +978,7 @@ mod arch {
     pub unsafe fn disk_get(chan_no: i32, dev_no: i32) -> *mut Disk {
         unsafe {
             ASSERT!(dev_no == 0 || dev_no == 1);
-            if chan_no >= 0 && chan_no < 2 {
+            if (0..2).contains(&chan_no) {
                 let idx = slot_index(chan_no as usize, dev_no as usize);
                 if DISKS[idx].present {
                     return &raw mut DISKS[idx];
@@ -1052,8 +1054,9 @@ mod arch {
     extern "C" fn virtio_interrupt(f: *mut IntrFrame) {
         unsafe {
             let irq = (*f).vec_no as u8;
+            let disks = (&raw mut DISKS).cast::<Disk>();
             for idx in 0..4 {
-                let d = &raw mut DISKS[idx];
+                let d = disks.add(idx);
                 if (*d).present && (*d).irq == irq {
                     let st = mmio_read32((*d).mmio_base + REG_INTR_STATUS);
                     if st != 0 {

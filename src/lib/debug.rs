@@ -15,7 +15,7 @@ static mut LEVEL: i32 = 0;
 user-specific message.  (C also printed the enclosing function
 name; Rust has no stable equivalent, so file:line only.) */
 #[unsafe(no_mangle)]
-pub extern "C" fn debug_panic(file: &str, line: u32, message: &str, slots: &[Arg]) -> ! {
+pub fn debug_panic(file: &str, line: u32, message: &str, slots: &[Arg]) -> ! {
     intr_disable();
     console_panic();
 
@@ -44,7 +44,9 @@ pub extern "C" fn debug_panic(file: &str, line: u32, message: &str, slots: &[Arg
     if unsafe { *core::ptr::addr_of!(power_off_when_done) } {
         power_off();
     }
-    loop {}
+    loop {
+        core::hint::spin_loop();
+    }
 }
 
 /* Prints the call stack: a list of return addresses, one in each

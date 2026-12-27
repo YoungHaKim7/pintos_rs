@@ -24,10 +24,10 @@ pub unsafe fn test_priority_donate_one() {
         lock_init(&raw mut lock);
         lock_acquire(&raw mut lock);
         thread_create(
-            b"acquire1\0".as_ptr(),
+            c"acquire1".as_ptr().cast(),
             PRI_DEFAULT + 1,
             Some(acquire1_thread_func),
-            &raw mut lock as *mut Lock as *mut (),
+            (&raw mut lock).cast(),
         );
         msg(
             "This thread should have priority %d.  Actual priority: %d.",
@@ -37,10 +37,10 @@ pub unsafe fn test_priority_donate_one() {
             ],
         );
         thread_create(
-            b"acquire2\0".as_ptr(),
+            c"acquire2".as_ptr().cast(),
             PRI_DEFAULT + 2,
             Some(acquire2_thread_func),
-            &raw mut lock as *mut Lock as *mut (),
+            (&raw mut lock).cast(),
         );
         msg(
             "This thread should have priority %d.  Actual priority: %d.",

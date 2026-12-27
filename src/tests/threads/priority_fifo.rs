@@ -33,7 +33,6 @@ pub unsafe fn test_priority_fifo() {
             op: core::ptr::null_mut(),
         }; THREAD_CNT];
         let mut lock = Lock::EMPTY;
-        let mut op_ptr: *mut i32 = core::ptr::null_mut();
 
         /* This test does not work with the MLFQS. */
         crate::ASSERT!(!THREAD_MLFQS);
@@ -49,23 +48,22 @@ pub unsafe fn test_priority_fifo() {
 
         let output = malloc(core::mem::size_of::<i32>() * THREAD_CNT * ITER_CNT * 2) as *mut i32;
         crate::ASSERT!(!output.is_null());
-        op_ptr = output;
+        let mut op_ptr = output;
         lock_init(&raw mut lock);
 
         thread_set_priority(PRI_DEFAULT + 2);
-        for i in 0..THREAD_CNT {
+        for (i, d) in data.iter_mut().enumerate() {
             let mut name = [0u8; 16];
             snprintf(&mut name, "%d", &[Arg::I(i as i64)]);
-            let d = &raw mut data[i];
-            (*d).id = i as i32;
-            (*d).iterations = 0;
-            (*d).lock = &raw mut lock;
-            (*d).op = &raw mut op_ptr;
+            d.id = i as i32;
+            d.iterations = 0;
+            d.lock = &raw mut lock;
+            d.op = &raw mut op_ptr;
             thread_create(
                 name.as_ptr(),
                 PRI_DEFAULT + 1,
                 Some(simple_thread_func),
-                d as *mut (),
+                (&raw mut *d).cast(),
             );
         }
 

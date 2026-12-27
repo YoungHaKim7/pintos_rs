@@ -5,11 +5,11 @@ mod arch {
     use core::arch::asm;
 
     use crate::intrinsic::{DescPtr, lgdt, lldt};
-    use crate::threads::loader::{SEL_CNT, SEL_KCSEG, SEL_KDSEG, SEL_TSS, SEL_UCSEG, SEL_UDSEG};
+    use crate::threads::loader::{SEL_CNT, SEL_KCSEG, SEL_KDSEG, SEL_TSS, SEL_UDSEG};
     use crate::userprog::tss::{TaskState, tss_get};
 
     const fn seg64(type_: u32, base: u64, lim: u64, dpl: u32) -> u64 {
-        ((lim >> 12) & 0xffff) as u64
+        ((lim >> 12) & 0xffff)
             | ((base & 0xffff) << 16)
             | (((base >> 16) & 0xff) << 32)
             | (((type_ as u64) & 0xf) << 40)
@@ -48,8 +48,6 @@ mod arch {
                 | ((tss_addr & 0xffff) << 16)
                 | (((tss_addr >> 16) & 0xff) << 32)
                 | (0x9u64 << 40)
-                | (0u64 << 44)
-                | (0u64 << 45)
                 | (1u64 << 47)
                 | (((size >> 16) & 0xf) << 48);
             let high: u64 = (tss_addr >> 32) & 0xffffffff;

@@ -50,7 +50,7 @@ pub static mut USER_PAGE_LIMIT: usize = usize::MAX;
 
 #[inline]
 fn div_round_up(a: u64, b: u64) -> u64 {
-    (a + b - 1) / b
+    a.div_ceil(b)
 }
 
 /* ========================================================================= */

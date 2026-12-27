@@ -45,10 +45,11 @@ fn find_cc(arch: &str) -> (PathBuf, Vec<String>) {
     // On Linux with matching host arch, system `gcc` works natively.
     let host_os = env::consts::OS;
     let host_arch = env::consts::ARCH;
-    if host_os == "linux" && host_arch == arch {
-        if Command::new("gcc").arg("--version").output().is_ok() {
-            return (PathBuf::from("gcc"), Vec::new());
-        }
+    if host_os == "linux"
+        && host_arch == arch
+        && Command::new("gcc").arg("--version").output().is_ok()
+    {
+        return (PathBuf::from("gcc"), Vec::new());
     }
 
     // Prefer cross-capable LLVM clang (works on macOS and Linux for both arches).
@@ -58,26 +59,26 @@ fn find_cc(arch: &str) -> (PathBuf, Vec<String>) {
         "clang",
     ];
     for cand in clang_candidates {
-        if let Ok(out) = Command::new(cand).arg("--version").output() {
-            if out.status.success() {
-                // Verify it's not Apple clang failing on ELF targets, or test `--target=...`.
-                let probe = Command::new(cand)
-                    .arg(format!("--target={clang_target}"))
-                    .arg("-x")
-                    .arg("assembler")
-                    .arg("-c")
-                    .arg("-o")
-                    .arg("/dev/null")
-                    .arg("/dev/null")
-                    .output();
-                if let Ok(p) = probe {
-                    if p.status.success() {
-                        return (
-                            PathBuf::from(cand),
-                            vec![format!("--target={clang_target}")],
-                        );
-                    }
-                }
+        if let Ok(out) = Command::new(cand).arg("--version").output()
+            && out.status.success()
+        {
+            // Verify it's not Apple clang failing on ELF targets, or test `--target=...`.
+            let probe = Command::new(cand)
+                .arg(format!("--target={clang_target}"))
+                .arg("-x")
+                .arg("assembler")
+                .arg("-c")
+                .arg("-o")
+                .arg("/dev/null")
+                .arg("/dev/null")
+                .output();
+            if let Ok(p) = probe
+                && p.status.success()
+            {
+                return (
+                    PathBuf::from(cand),
+                    vec![format!("--target={clang_target}")],
+                );
             }
         }
     }
@@ -89,10 +90,10 @@ fn find_cc(arch: &str) -> (PathBuf, Vec<String>) {
         _ => &["gcc"],
     };
     for cand in gcc_candidates {
-        if let Ok(out) = Command::new(cand).arg("--version").output() {
-            if out.status.success() {
-                return (PathBuf::from(cand), Vec::new());
-            }
+        if let Ok(out) = Command::new(cand).arg("--version").output()
+            && out.status.success()
+        {
+            return (PathBuf::from(cand), Vec::new());
         }
     }
 

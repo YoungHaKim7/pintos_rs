@@ -52,7 +52,7 @@ fn bit_mask(bit_idx: usize) -> ElemType {
 /* Returns the number of elements required for BIT_CNT bits
 (C's DIV_ROUND_UP from lib/round.h). */
 fn elem_cnt(bit_cnt: usize) -> usize {
-    (bit_cnt + (ELEM_BITS - 1)) / ELEM_BITS
+    bit_cnt.div_ceil(ELEM_BITS)
 }
 
 /* Returns the number of bytes required for BIT_CNT bits. */

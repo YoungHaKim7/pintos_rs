@@ -76,7 +76,7 @@ pub unsafe fn syscall_init() {
         /* NB: syscall_entry is an assembly label; cast the
         function item (its code address), not a static holding a
         pointer. */
-        write_msr(MSR_LSTAR, syscall_entry as usize as u64);
+        write_msr(MSR_LSTAR, syscall_entry as *const () as usize as u64);
 
         /* The interrupt service routine should not serve any
         interrupts until the syscall_entry swaps the userland
@@ -201,7 +201,7 @@ pub extern "C" fn syscall_handler(f: *mut IntrFrame) {
                 the user buffer may disappear under us. */
                 let cmd = validate_str(arg0 as *const u8);
                 let len = strlen(cmd) + 1;
-                let page = palloc_get_page(0) as *mut u8;
+                let page = palloc_get_page(0);
                 if page.is_null() {
                     (*f).set_ret(-1i64 as u64);
                 } else {
@@ -314,7 +314,7 @@ pub extern "C" fn syscall_handler(f: *mut IntrFrame) {
             SYS_DUP2 => {
                 let old = arg0 as i32;
                 let new = arg1 as i32;
-                if old < 2 || old >= FD_MAX || new < 2 || new >= FD_MAX {
+                if !(2..FD_MAX).contains(&old) || !(2..FD_MAX).contains(&new) {
                     exit_bad();
                 }
                 let cur = thread_current();

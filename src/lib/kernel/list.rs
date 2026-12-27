@@ -391,9 +391,7 @@ pub unsafe fn list_empty(l: *const List) -> bool {
 /* Swaps the `ListElem` pointers that A and B point to. */
 unsafe fn swap(a: *mut *mut ListElem, b: *mut *mut ListElem) {
     unsafe {
-        let t = *a;
-        *a = *b;
-        *b = t;
+        core::ptr::swap(a, b);
     }
 }
 

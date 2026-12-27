@@ -63,7 +63,7 @@ pub fn timer_init() {
             crate::intrinsic::outb(0x43, 0x34);
             crate::intrinsic::outb(0x40, (count & 0xff) as u8);
             crate::intrinsic::outb(0x40, (count >> 8) as u8);
-            intr_register_ext(0x20, timer_interrupt, b"8254 Timer\0".as_ptr());
+            intr_register_ext(0x20, timer_interrupt, c"8254 Timer".as_ptr().cast());
         }
 
         #[cfg(target_arch = "aarch64")]
@@ -78,7 +78,7 @@ pub fn timer_init() {
             intr_register_ext(
                 crate::threads::loader::IRQ_TIMER as u8,
                 timer_interrupt,
-                b"ARM Generic Timer\0".as_ptr(),
+                c"ARM Generic Timer".as_ptr().cast(),
             );
             crate::intrinsic::write_cntp_tval(interval);
             crate::intrinsic::write_cntp_ctl(1); /* ENABLE=1, IMASK=0 */

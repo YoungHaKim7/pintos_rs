@@ -40,10 +40,10 @@ pub unsafe fn test_priority_donate_nest() {
             b: &raw mut b,
         };
         thread_create(
-            b"medium\0".as_ptr(),
+            c"medium".as_ptr().cast(),
             PRI_DEFAULT + 1,
             Some(medium_thread_func),
-            &raw mut locks as *mut Locks as *mut (),
+            (&raw mut locks).cast(),
         );
         thread_yield();
         msg(
@@ -55,10 +55,10 @@ pub unsafe fn test_priority_donate_nest() {
         );
 
         thread_create(
-            b"high\0".as_ptr(),
+            c"high".as_ptr().cast(),
             PRI_DEFAULT + 2,
             Some(high_thread_func),
-            &raw mut b as *mut Lock as *mut (),
+            (&raw mut b).cast(),
         );
         thread_yield();
         msg(

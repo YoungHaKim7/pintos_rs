@@ -9,6 +9,7 @@
 #![no_main]
 #![allow(static_mut_refs)]
 #![allow(dead_code)]
+#![allow(special_module_name)]
 
 mod devices;
 mod filesys;
@@ -84,17 +85,17 @@ fn panic(info: &PanicInfo) -> ! {
     }
     /* Extract the panic payload as a &str when possible (panic!("msg")
     and assertion messages both arrive as &str). */
-    let payload = info.payload();
-    let msg: &str = if let Some(s) = (payload as &dyn core::any::Any).downcast_ref::<&str>() {
-        s
-    } else {
-        "<non-string panic payload>"
-    };
+    let msg: &str = info
+        .message()
+        .as_str()
+        .unwrap_or("<non-string panic payload>");
     vprintf("%s.\n", &[Arg::Str(msg.as_bytes())]);
 
     devices::serial::serial_flush();
     if unsafe { *core::ptr::addr_of!(threads::init::POWER_OFF_WHEN_DONE) } {
         threads::init::power_off();
     }
-    loop {}
+    loop {
+        core::hint::spin_loop();
+    }
 }

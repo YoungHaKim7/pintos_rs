@@ -92,7 +92,7 @@ static TESTS: &[Test] = &[
 ];
 
 /* Name of the running test. */
-static mut TEST_NAME: *const u8 = b"\0".as_ptr();
+static mut TEST_NAME: *const u8 = c"".as_ptr().cast();
 
 /* Runs the test named NAME. */
 pub unsafe fn run_test(name: *const u8) {

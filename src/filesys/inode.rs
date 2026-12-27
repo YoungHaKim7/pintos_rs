@@ -9,8 +9,7 @@
 use crate::devices::disk::{DISK_SECTOR_SIZE, DiskSector, disk_read, disk_write};
 use crate::filesys::FILESYS_DISK;
 use crate::filesys::fat::{
-    ClusterT, EO_CHAIN, cluster_to_sector, fat_create_chain, fat_get, fat_remove_chain,
-    sector_to_cluster,
+    ClusterT, cluster_to_sector, fat_create_chain, fat_get, fat_remove_chain, sector_to_cluster,
 };
 use crate::lib::kernel::list::{
     List, ListElem, list_begin, list_end, list_entry, list_init, list_next, list_push_front,
@@ -38,7 +37,7 @@ const _: () = assert!(core::mem::size_of::<InodeDisk>() == DISK_SECTOR_SIZE);
 bytes long. */
 #[inline]
 fn bytes_to_sectors(size: i32) -> usize {
-    ((size as usize) + DISK_SECTOR_SIZE - 1) / DISK_SECTOR_SIZE
+    (size as usize).div_ceil(DISK_SECTOR_SIZE)
 }
 
 /* In-memory inode. */
@@ -177,7 +176,7 @@ pub unsafe fn inode_open(sector: DiskSector) -> *mut Inode {
         disk_read(
             FILESYS_DISK,
             (*inode).sector,
-            &raw mut (*inode).data as *mut InodeDisk as *mut u8,
+            (&raw mut (*inode).data).cast::<u8>(),
         );
         inode
     }

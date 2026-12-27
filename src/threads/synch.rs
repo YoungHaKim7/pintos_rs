@@ -10,8 +10,8 @@
 
 use crate::{
     lib::kernel::list::{
-        List, ListElem, list_empty, list_entry, list_front, list_init, list_insert_ordered,
-        list_max, list_pop_front, list_push_back, list_remove,
+        List, ListElem, list_empty, list_entry, list_front, list_init, list_max, list_push_back,
+        list_remove,
     },
     threads::{
         interrupt::{intr_context, intr_disable, intr_set_level},
@@ -78,7 +78,7 @@ decrement it.
 thread, if any). */
 pub unsafe fn sema_init(sema: *mut Semaphore, value: u32) {
     unsafe {
-        crate::ASSERT!(sema != core::ptr::null_mut());
+        crate::ASSERT!(!sema.is_null());
 
         (*sema).value = value;
         list_init(&raw mut (*sema).waiters);
@@ -95,7 +95,7 @@ thread will probably turn interrupts back on. This is
 sema_down function. */
 pub unsafe fn sema_down(sema: *mut Semaphore) {
     unsafe {
-        crate::ASSERT!(sema != core::ptr::null_mut());
+        crate::ASSERT!(!sema.is_null());
         crate::ASSERT!(!intr_context());
 
         let old_level = intr_disable();
@@ -120,17 +120,16 @@ decremented, false otherwise.
 This function may be called from an interrupt handler. */
 pub unsafe fn sema_try_down(sema: *mut Semaphore) -> bool {
     unsafe {
-        crate::ASSERT!(sema != core::ptr::null_mut());
+        crate::ASSERT!(!sema.is_null());
 
         let old_level = intr_disable();
 
-        let success;
-        if (*sema).value > 0 {
+        let success = if (*sema).value > 0 {
             (*sema).value -= 1;
-            success = true;
+            true
         } else {
-            success = false;
-        }
+            false
+        };
         intr_set_level(old_level);
 
         success
@@ -150,7 +149,7 @@ and wakes up one thread of those waiting for SEMA, if any.
 This function may be called from an interrupt handler. */
 pub unsafe fn sema_up(sema: *mut Semaphore) {
     unsafe {
-        crate::ASSERT!(sema != core::ptr::null_mut());
+        crate::ASSERT!(!sema.is_null());
 
         let old_level = intr_disable();
 
@@ -213,7 +212,7 @@ onerous, that's a good sign that a semaphore should be used,
 instead. */
 pub unsafe fn lock_init(lock: *mut Lock) {
     unsafe {
-        crate::ASSERT!(lock != core::ptr::null_mut());
+        crate::ASSERT!(!lock.is_null());
 
         (*lock).holder = core::ptr::null_mut();
         (*lock).elem.prev = core::ptr::null_mut();
@@ -232,7 +231,7 @@ interrupts disabled, but interrupts will be turned back on if
 we need to sleep. */
 pub unsafe fn lock_acquire(lock: *mut Lock) {
     unsafe {
-        crate::ASSERT!(lock != core::ptr::null_mut());
+        crate::ASSERT!(!lock.is_null());
         crate::ASSERT!(!intr_context());
         crate::ASSERT!(!lock_held_by_current_thread(lock));
 
@@ -265,7 +264,7 @@ This function will not sleep, so it may be called within an
 interrupt handler. */
 pub unsafe fn lock_try_acquire(lock: *mut Lock) -> bool {
     unsafe {
-        crate::ASSERT!(lock != core::ptr::null_mut());
+        crate::ASSERT!(!lock.is_null());
         crate::ASSERT!(!lock_held_by_current_thread(lock));
 
         let success = sema_try_down(&raw mut (*lock).semaphore);
@@ -284,7 +283,7 @@ make sense to try to release a lock within an interrupt
 handler. */
 pub unsafe fn lock_release(lock: *mut Lock) {
     unsafe {
-        crate::ASSERT!(lock != core::ptr::null_mut());
+        crate::ASSERT!(!lock.is_null());
         crate::ASSERT!(lock_held_by_current_thread(lock));
 
         (*lock).holder = core::ptr::null_mut();
@@ -309,7 +308,7 @@ otherwise.  (Note that testing whether some other thread holds
 a lock would be racy.) */
 pub unsafe fn lock_held_by_current_thread(lock: *const Lock) -> bool {
     unsafe {
-        crate::ASSERT!(lock != core::ptr::null_mut());
+        crate::ASSERT!(!lock.is_null());
 
         (*lock).holder == thread_current()
     }
@@ -320,7 +319,7 @@ allows one piece of code to signal a condition and cooperating
 code to receive the signal and act upon it. */
 pub unsafe fn cond_init(cond: *mut Condition) {
     unsafe {
-        crate::ASSERT!(cond != core::ptr::null_mut());
+        crate::ASSERT!(!cond.is_null());
 
         list_init(&raw mut (*cond).waiters);
     }
@@ -352,8 +351,8 @@ pub unsafe fn cond_wait(cond: *mut Condition, lock: *mut Lock) {
         are signaled (we sleep inside sema_down below). */
         let mut waiter: SemaphoreElem = core::mem::zeroed();
 
-        crate::ASSERT!(cond != core::ptr::null_mut());
-        crate::ASSERT!(lock != core::ptr::null_mut());
+        crate::ASSERT!(!cond.is_null());
+        crate::ASSERT!(!lock.is_null());
         crate::ASSERT!(!intr_context());
         crate::ASSERT!(lock_held_by_current_thread(lock));
 
@@ -413,8 +412,8 @@ make sense to try to signal a condition variable within an
 interrupt handler. */
 pub unsafe fn cond_signal(cond: *mut Condition, lock: *mut Lock) {
     unsafe {
-        crate::ASSERT!(cond != core::ptr::null_mut());
-        crate::ASSERT!(lock != core::ptr::null_mut());
+        crate::ASSERT!(!cond.is_null());
+        crate::ASSERT!(!lock.is_null());
         crate::ASSERT!(!intr_context());
         crate::ASSERT!(lock_held_by_current_thread(lock));
 
@@ -442,8 +441,8 @@ make sense to try to signal a condition variable within an
 interrupt handler. */
 pub unsafe fn cond_broadcast(cond: *mut Condition, lock: *mut Lock) {
     unsafe {
-        crate::ASSERT!(cond != core::ptr::null_mut());
-        crate::ASSERT!(lock != core::ptr::null_mut());
+        crate::ASSERT!(!cond.is_null());
+        crate::ASSERT!(!lock.is_null());
 
         while !list_empty(&raw const (*cond).waiters) {
             cond_signal(cond, lock);

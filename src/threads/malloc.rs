@@ -93,8 +93,7 @@ pub unsafe fn malloc(size: usize) -> *mut u8 {
         if desc_idx == DESC_CNT {
             /* SIZE is too big for any descriptor.
             Allocate enough pages to hold SIZE plus an arena. */
-            let page_cnt =
-                (size + core::mem::size_of::<Arena>() + PGSIZE as usize - 1) / PGSIZE as usize;
+            let page_cnt = (size + core::mem::size_of::<Arena>()).div_ceil(PGSIZE as usize);
             let a = palloc_get_multiple(0, page_cnt) as *mut Arena;
             if a.is_null() {
                 return core::ptr::null_mut();
@@ -168,7 +167,7 @@ unsafe fn block_size(block: *mut u8) -> usize {
         if !d.is_null() {
             (*d).block_size
         } else {
-            (PGSIZE as usize * (*a).free_cnt - pg_ofs(block as u64) as usize) as usize
+            PGSIZE as usize * (*a).free_cnt - pg_ofs(block as u64) as usize
         }
     }
 }
@@ -253,9 +252,9 @@ unsafe fn block_to_arena(b: *mut Block) -> *mut Arena {
         arena. */
         crate::ASSERT!(
             (*a).desc.is_null()
-                || ((pg_ofs(b as u64) as usize).wrapping_sub(core::mem::size_of::<Arena>()))
-                    % (*(*a).desc).block_size
-                    == 0
+                || (pg_ofs(b as u64) as usize)
+                    .wrapping_sub(core::mem::size_of::<Arena>())
+                    .is_multiple_of((*(*a).desc).block_size)
         );
 
         a

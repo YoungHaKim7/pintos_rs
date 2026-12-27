@@ -37,22 +37,22 @@ pub unsafe fn test_priority_donate_sema() {
         lock_init(&raw mut ls.lock);
         sema_init(&raw mut ls.sema, 0);
         thread_create(
-            b"low\0".as_ptr(),
+            c"low".as_ptr().cast(),
             PRI_DEFAULT + 1,
             Some(l_thread_func),
-            &raw mut ls as *mut LockAndSema as *mut (),
+            (&raw mut ls).cast(),
         );
         thread_create(
-            b"med\0".as_ptr(),
+            c"med".as_ptr().cast(),
             PRI_DEFAULT + 3,
             Some(m_thread_func),
-            &raw mut ls as *mut LockAndSema as *mut (),
+            (&raw mut ls).cast(),
         );
         thread_create(
-            b"high\0".as_ptr(),
+            c"high".as_ptr().cast(),
             PRI_DEFAULT + 5,
             Some(h_thread_func),
-            &raw mut ls as *mut LockAndSema as *mut (),
+            (&raw mut ls).cast(),
         );
         sema_up(&raw mut ls.sema);
         msg("Main thread finished.", &[]);
