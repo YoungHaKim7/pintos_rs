@@ -10,10 +10,12 @@ use crate::filesys::file::{
     file_close, file_duplicate, file_length, file_read, file_seek, file_tell, file_write,
 };
 use crate::filesys::{filesys_create, filesys_open, filesys_remove};
+#[cfg(target_arch = "x86_64")]
 use crate::intrinsic::write_msr;
 use crate::lib::kernel::console::putbuf;
-use crate::lib::string::{strlen, strlcpy};
+use crate::lib::string::{strlcpy, strlen};
 use crate::threads::interrupt::IntrFrame;
+#[cfg(target_arch = "x86_64")]
 use crate::threads::loader::{SEL_KCSEG, SEL_UCSEG};
 use crate::threads::mmu::pml4_get_page;
 use crate::threads::palloc::{palloc_free_page, palloc_get_page};
@@ -57,12 +59,15 @@ const SYS_DUP2: u64 = 22;
 /* Largest fd index in thread::fd_table. */
 const FD_MAX: i32 = 128;
 
+#[cfg(target_arch = "x86_64")]
 unsafe extern "C" {
     fn syscall_entry();
 }
 
-/* System call setup: program the syscall MSRs. */
+/* System call setup: program the syscall MSRs on x86_64 (on aarch64,
+`svc #0` enters directly through VBAR_EL1). */
 pub unsafe fn syscall_init() {
+    #[cfg(target_arch = "x86_64")]
     unsafe {
         write_msr(
             MSR_STAR,
@@ -169,40 +174,42 @@ unsafe fn file_for_fd(fd: i64) -> *mut crate::filesys::file::File {
 #[unsafe(no_mangle)]
 pub extern "C" fn syscall_handler(f: *mut IntrFrame) {
     unsafe {
-        /* SysV argument registers, in order. */
-        let rdi = (*f).R.rdi;
-        let rsi = (*f).R.rsi;
-        let rdx = (*f).R.rdx;
+        /* Architecture-independent argument registers:
+        x86_64: nr=rax, args=rdi/rsi/rdx, ret=rax.
+        aarch64: nr=x8, args=x0/x1/x2, ret=x0. */
+        let arg0 = (*f).arg0();
+        let arg1 = (*f).arg1();
+        let arg2 = (*f).arg2();
 
-        match (*f).R.rax {
+        match (*f).syscall_nr() {
             SYS_HALT => {
                 crate::threads::init::power_off();
             }
 
             SYS_EXIT => {
-                (*thread_current()).exit_status = rdi as i32;
+                (*thread_current()).exit_status = arg0 as i32;
                 thread_exit();
             }
 
             SYS_FORK => {
-                let name = validate_str(rdi as *const u8);
-                (*f).R.rax = process_fork(name, f) as u64;
+                let name = validate_str(arg0 as *const u8);
+                (*f).set_ret(process_fork(name, f) as u64);
             }
 
             SYS_EXEC => {
                 /* Copy the command line into a kernel page first:
                 the user buffer may disappear under us. */
-                let cmd = validate_str(rdi as *const u8);
+                let cmd = validate_str(arg0 as *const u8);
                 let len = strlen(cmd) + 1;
                 let page = palloc_get_page(0) as *mut u8;
                 if page.is_null() {
-                    (*f).R.rax = -1i64 as u64;
+                    (*f).set_ret(-1i64 as u64);
                 } else {
                     strlcpy(page, cmd, len);
                     let tid = process_create_initd(page);
                     if tid == thread::TID_ERROR {
                         palloc_free_page(page);
-                        (*f).R.rax = -1i64 as u64;
+                        (*f).set_ret(-1i64 as u64);
                     } else {
                         /* Handshake: wait for the child's load
                         result. */
@@ -211,33 +218,33 @@ pub extern "C" fn syscall_handler(f: *mut IntrFrame) {
                         if !(*info).exec_success {
                             crate::lib::kernel::list::list_remove(&raw mut (*info).elem);
                             crate::threads::malloc::free(info as *mut u8);
-                            (*f).R.rax = -1i64 as u64;
+                            (*f).set_ret(-1i64 as u64);
                         } else {
-                            (*f).R.rax = tid as u64;
+                            (*f).set_ret(tid as u64);
                         }
                     }
                 }
             }
 
             SYS_WAIT => {
-                (*f).R.rax = process_wait(rdi as thread::Tid) as i64 as u64;
+                (*f).set_ret(process_wait(arg0 as thread::Tid) as i64 as u64);
             }
 
             SYS_CREATE => {
-                let name = validate_str(rdi as *const u8);
-                (*f).R.rax = filesys_create(name, rsi as i32) as u64;
+                let name = validate_str(arg0 as *const u8);
+                (*f).set_ret(filesys_create(name, arg1 as i32) as u64);
             }
 
             SYS_REMOVE => {
-                let name = validate_str(rdi as *const u8);
-                (*f).R.rax = filesys_remove(name) as u64;
+                let name = validate_str(arg0 as *const u8);
+                (*f).set_ret(filesys_remove(name) as u64);
             }
 
             SYS_OPEN => {
-                let name = validate_str(rdi as *const u8);
+                let name = validate_str(arg0 as *const u8);
                 let file = filesys_open(name);
                 if file.is_null() {
-                    (*f).R.rax = -1i64 as u64;
+                    (*f).set_ret(-1i64 as u64);
                 } else {
                     let cur = thread_current();
                     let mut fd = (*cur).next_fd;
@@ -246,67 +253,67 @@ pub extern "C" fn syscall_handler(f: *mut IntrFrame) {
                     }
                     if fd >= FD_MAX {
                         file_close(file);
-                        (*f).R.rax = -1i64 as u64;
+                        (*f).set_ret(-1i64 as u64);
                     } else {
                         (*cur).fd_table[fd as usize] = file;
                         (*cur).next_fd = fd + 1;
-                        (*f).R.rax = fd as u64;
+                        (*f).set_ret(fd as u64);
                     }
                 }
             }
 
             SYS_FILESIZE => {
-                let file = file_for_fd(rdi as i64);
-                (*f).R.rax = file_length(file) as i64 as u64;
+                let file = file_for_fd(arg0 as i64);
+                (*f).set_ret(file_length(file) as i64 as u64);
             }
 
             SYS_READ => {
-                let buf = validate_buf(rsi as *const u8, rdx as usize);
-                if rdi == 0 {
-                    /* stdin: the keyboard. */
+                let buf = validate_buf(arg1 as *const u8, arg2 as usize);
+                if arg0 == 0 {
+                    /* stdin: the keyboard / serial input. */
                     let dst = buf as *mut u8;
-                    for i in 0..rdx as usize {
+                    for i in 0..arg2 as usize {
                         *dst.add(i) = input_getc();
                     }
-                    (*f).R.rax = rdx;
+                    (*f).set_ret(arg2);
                 } else {
-                    let file = file_for_fd(rdi as i64);
-                    (*f).R.rax = file_read(file, buf as *mut u8, rdx as i32) as i64 as u64;
+                    let file = file_for_fd(arg0 as i64);
+                    (*f).set_ret(file_read(file, buf as *mut u8, arg2 as i32) as i64 as u64);
                 }
             }
 
             SYS_WRITE => {
-                let buf = validate_buf(rsi as *const u8, rdx as usize);
-                if rdi == 1 || rdi == 2 {
+                let buf = validate_buf(arg1 as *const u8, arg2 as usize);
+                if arg0 == 1 || arg0 == 2 {
                     /* stdout/stderr: the console. */
-                    putbuf(buf, rdx as usize);
-                    (*f).R.rax = rdx;
+                    putbuf(buf, arg2 as usize);
+                    (*f).set_ret(arg2);
                 } else {
-                    let file = file_for_fd(rdi as i64);
-                    (*f).R.rax = file_write(file, buf, rdx as i32) as i64 as u64;
+                    let file = file_for_fd(arg0 as i64);
+                    (*f).set_ret(file_write(file, buf, arg2 as i32) as i64 as u64);
                 }
             }
 
             SYS_SEEK => {
-                let file = file_for_fd(rdi as i64);
-                file_seek(file, rsi as i32);
-                (*f).R.rax = 0;
+                let file = file_for_fd(arg0 as i64);
+                file_seek(file, arg1 as i32);
+                (*f).set_ret(0);
             }
 
             SYS_TELL => {
-                let file = file_for_fd(rdi as i64);
-                (*f).R.rax = file_tell(file) as i64 as u64;
+                let file = file_for_fd(arg0 as i64);
+                (*f).set_ret(file_tell(file) as i64 as u64);
             }
 
             SYS_CLOSE => {
-                let file = file_for_fd(rdi as i64);
+                let file = file_for_fd(arg0 as i64);
                 file_close(file);
-                (*thread_current()).fd_table[rdi as usize] = core::ptr::null_mut();
+                (*thread_current()).fd_table[arg0 as usize] = core::ptr::null_mut();
             }
 
             SYS_DUP2 => {
-                let old = rdi as i32;
-                let new = rsi as i32;
+                let old = arg0 as i32;
+                let new = arg1 as i32;
                 if old < 2 || old >= FD_MAX || new < 2 || new >= FD_MAX {
                     exit_bad();
                 }
@@ -316,26 +323,26 @@ pub extern "C" fn syscall_handler(f: *mut IntrFrame) {
                     exit_bad();
                 }
                 if old == new {
-                    (*f).R.rax = new as u64;
+                    (*f).set_ret(new as u64);
                 } else {
                     if !(*cur).fd_table[new as usize].is_null() {
                         file_close((*cur).fd_table[new as usize]);
                     }
                     (*cur).fd_table[new as usize] = file_duplicate(ofile);
-                    (*f).R.rax = new as u64;
+                    (*f).set_ret(new as u64);
                 }
             }
 
             SYS_MMAP | SYS_MUNMAP => {
                 /* Project 3. */
-                (*f).R.rax = -1i64 as u64;
+                (*f).set_ret(-1i64 as u64);
             }
 
             _ => {
                 /* Unimplemented system call (chdir etc.: project
                 4): report failure rather than killing the
                 process. */
-                (*f).R.rax = -1i64 as u64;
+                (*f).set_ret(-1i64 as u64);
             }
         }
     }

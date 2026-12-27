@@ -17,8 +17,8 @@ use crate::tests::{fail, msg};
 /* Information about the test. */
 #[repr(C)]
 struct SleepTest {
-    start: i64,           /* Current time at start of test. */
-    iterations: i32,      /* Number of iterations per thread. */
+    start: i64,      /* Current time at start of test. */
+    iterations: i32, /* Number of iterations per thread. */
 
     /* Output. */
     output_lock: Lock,    /* Lock protecting output buffer. */
@@ -64,9 +64,8 @@ unsafe fn test_sleep(thread_cnt: i32, iterations: i32) {
         /* Allocate memory. */
         let threads =
             malloc(core::mem::size_of::<SleepThread>() * thread_cnt as usize) as *mut SleepThread;
-        let output = malloc(
-            core::mem::size_of::<i32>() * (iterations * thread_cnt * 2) as usize,
-        ) as *mut i32;
+        let output = malloc(core::mem::size_of::<i32>() * (iterations * thread_cnt * 2) as usize)
+            as *mut i32;
         if threads.is_null() || output.is_null() {
             crate::PANIC!("couldn't allocate memory for test");
         }

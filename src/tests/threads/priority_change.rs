@@ -3,9 +3,7 @@
 //! highest-priority thread in the system causes it to yield
 //! immediately.
 
-use crate::threads::thread::{
-    PRI_DEFAULT, THREAD_MLFQS, thread_create, thread_set_priority,
-};
+use crate::threads::thread::{PRI_DEFAULT, THREAD_MLFQS, thread_create, thread_set_priority};
 
 use crate::tests::msg;
 

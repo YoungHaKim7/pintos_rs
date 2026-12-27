@@ -39,9 +39,7 @@ pub unsafe fn test_priority_fifo() {
         crate::ASSERT!(!THREAD_MLFQS);
 
         /* Make sure our priority is the default. */
-        crate::ASSERT!(
-            crate::threads::thread::thread_get_priority() == PRI_DEFAULT
-        );
+        crate::ASSERT!(crate::threads::thread::thread_get_priority() == PRI_DEFAULT);
 
         msg(
             "%d threads will iterate %d times in the same order each time.",
@@ -49,8 +47,7 @@ pub unsafe fn test_priority_fifo() {
         );
         msg("If the order varies then there is a bug.", &[]);
 
-        let output =
-            malloc(core::mem::size_of::<i32>() * THREAD_CNT * ITER_CNT * 2) as *mut i32;
+        let output = malloc(core::mem::size_of::<i32>() * THREAD_CNT * ITER_CNT * 2) as *mut i32;
         crate::ASSERT!(!output.is_null());
         op_ptr = output;
         lock_init(&raw mut lock);
@@ -64,7 +61,12 @@ pub unsafe fn test_priority_fifo() {
             (*d).iterations = 0;
             (*d).lock = &raw mut lock;
             (*d).op = &raw mut op_ptr;
-            thread_create(name.as_ptr(), PRI_DEFAULT + 1, Some(simple_thread_func), d as *mut ());
+            thread_create(
+                name.as_ptr(),
+                PRI_DEFAULT + 1,
+                Some(simple_thread_func),
+                d as *mut (),
+            );
         }
 
         thread_set_priority(PRI_DEFAULT);

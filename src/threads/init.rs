@@ -7,6 +7,9 @@ use crate::lib::stdlib::atoi;
 use crate::lib::string::{memset, strchr, strcmp, strnlen, strtok_r};
 use crate::threads::interrupt::{IntrLevel, intr_disable};
 use crate::threads::loader::{LOADER_ARGS_LEN, ptov_arg_cnt, ptov_args};
+#[cfg(target_arch = "aarch64")]
+use crate::threads::pte::{PTE_KERN_RO, PTE_KERN_RW, PTE_L1_DEVICE_BLOCK, PTE_TABLE};
+#[cfg(target_arch = "x86_64")]
 use crate::threads::pte::{PTE_P, PTE_W};
 use crate::threads::vaddr::{PGSIZE, ptov};
 
@@ -69,10 +72,12 @@ pub extern "C" fn main() -> i32 {
         crate::devices::serial::serial_init_queue();
         crate::devices::timer::timer_calibrate();
 
-        /* Initialize file system (only when a filesystem disk is
-        attached; the threads tests run without one). */
+        /* Initialize file system (skip when running threads tests without
+        an attached filesystem disk). */
         crate::devices::disk::disk_init();
-        crate::filesys::filesys_init(FORMAT_FILESYS);
+        if !crate::devices::disk::disk_get(0, 1).is_null() || !THREAD_TESTS {
+            crate::filesys::filesys_init(FORMAT_FILESYS);
+        }
 
         crate::vm::vm_init();
 
@@ -122,27 +127,66 @@ unsafe fn paging_init(mem_end: u64) {
         let text_start = core::ptr::addr_of!(start) as u64;
         let text_end = core::ptr::addr_of!(_end_kernel_text) as u64;
 
-        /* Maps physical address [0 ~ mem_end] to
-        [LOADER_KERN_BASE ~ LOADER_KERN_BASE + mem_end]. */
-        let mut pa: u64 = 0;
-        while pa < mem_end {
-            let va = ptov(pa);
+        #[cfg(target_arch = "x86_64")]
+        {
+            /* Maps physical address [0 ~ mem_end] to
+            [LOADER_KERN_BASE ~ LOADER_KERN_BASE + mem_end]. */
+            let mut pa: u64 = 0;
+            while pa < mem_end {
+                let va = ptov(pa);
 
-            let mut perm = PTE_P | PTE_W;
-            if text_start <= va && va < text_end {
-                perm &= !PTE_W;
+                let mut perm = PTE_P | PTE_W;
+                if text_start <= va && va < text_end {
+                    perm &= !PTE_W;
+                }
+
+                let pte = crate::threads::mmu::pml4e_walk(pml4, va, true);
+                if !pte.is_null() {
+                    *pte = pa | perm;
+                }
+
+                pa += PGSIZE;
             }
 
-            let pte = crate::threads::mmu::pml4e_walk(pml4, va, true);
-            if !pte.is_null() {
-                *pte = pa | perm;
-            }
-
-            pa += PGSIZE;
+            /* Reload cr3. */
+            crate::threads::mmu::pml4_activate(core::ptr::null_mut());
         }
 
-        /* Reload cr3. */
-        crate::threads::mmu::pml4_activate(core::ptr::null_mut());
+        #[cfg(target_arch = "aarch64")]
+        {
+            use crate::threads::loader::RAM_PHYS_BASE;
+            use crate::threads::vaddr::vtop;
+
+            /* L0[0] -> L1 table. L1[0] maps MMIO [0x0000_0000..0x3fff_ffff]
+            as a 1 GB Device-nGnRnE block. */
+            let l1 = crate::threads::palloc::palloc_get_page(
+                crate::threads::palloc::PAL_ASSERT | crate::threads::palloc::PAL_ZERO,
+            ) as *mut u64;
+            *pml4.add(0) = vtop(l1 as u64) | PTE_TABLE;
+            *l1.add(0) = PTE_L1_DEVICE_BLOCK;
+
+            /* Map physical RAM [RAM_PHYS_BASE ~ mem_end) with 4 KB pages
+            (kernel text read-only, everything else read-write). */
+            let mut pa: u64 = RAM_PHYS_BASE;
+            while pa < mem_end {
+                let va = ptov(pa);
+                let perm = if text_start <= va && va < text_end {
+                    PTE_KERN_RO
+                } else {
+                    PTE_KERN_RW
+                };
+
+                let pte = crate::threads::mmu::pml4e_walk(pml4, va, true);
+                if !pte.is_null() {
+                    *pte = pa | perm;
+                }
+
+                pa += PGSIZE;
+            }
+
+            /* Switch TTBR1_EL1 to BASE_PML4 and TTBR0_EL1 to empty user table. */
+            crate::threads::mmu::aarch64_activate_kernel_tables();
+        }
     }
 }
 
@@ -151,9 +195,25 @@ an argv-like array. */
 unsafe fn read_command_line() -> *mut *mut u8 {
     unsafe {
         let argv = &raw mut ARGV as *mut *mut u8;
-        /* LOADER_ARG_CNT (0x7d7a) is not 4-byte aligned; C reads it
-        unaligned, Rust must use read_unaligned to match. */
-        let argc = core::ptr::read_unaligned(ptov_arg_cnt() as *const u32);
+        /* Verify boot-args signature on aarch64 (falls back to 0 args when
+        booted directly without pintos.py). */
+        let argc = {
+            #[cfg(target_arch = "aarch64")]
+            {
+                let sig = core::ptr::read_unaligned(
+                    crate::threads::loader::ptov_boot_sig() as *const u16
+                );
+                if sig == 0xaa55 {
+                    core::ptr::read_unaligned(ptov_arg_cnt() as *const u32)
+                } else {
+                    0
+                }
+            }
+            #[cfg(target_arch = "x86_64")]
+            {
+                core::ptr::read_unaligned(ptov_arg_cnt() as *const u32)
+            }
+        };
         let mut p = ptov_args() as *mut u8;
         let end = p.wrapping_add(LOADER_ARGS_LEN as usize);
 
@@ -358,7 +418,11 @@ pub extern "C" fn power_off() -> ! {
         print_stats();
 
         vprintf("Powering off...\n", &[]);
+        crate::devices::serial::serial_flush();
+        #[cfg(target_arch = "x86_64")]
         crate::intrinsic::outw(0x604, 0x2000); /* Poweroff command for qemu */
+        #[cfg(target_arch = "aarch64")]
+        crate::intrinsic::psci_system_off();
     }
     loop {
         core::hint::spin_loop();

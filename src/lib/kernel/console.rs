@@ -96,9 +96,7 @@ fn release_console() {
 false otherwise. */
 fn console_locked_by_current_thread() -> bool {
     unsafe {
-        intr_context()
-            || !USE_CONSOLE_LOCK
-            || lock_held_by_current_thread(&raw const CONSOLE_LOCK)
+        intr_context() || !USE_CONSOLE_LOCK || lock_held_by_current_thread(&raw const CONSOLE_LOCK)
     }
 }
 

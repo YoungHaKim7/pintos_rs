@@ -77,7 +77,10 @@ pub unsafe fn test_priority_donate_multiple2() {
         );
 
         lock_release(&raw mut b);
-        msg("Threads b, a, c should have just finished, in that order.", &[]);
+        msg(
+            "Threads b, a, c should have just finished, in that order.",
+            &[],
+        );
         msg(
             "Main thread should have priority %d.  Actual priority: %d.",
             &[

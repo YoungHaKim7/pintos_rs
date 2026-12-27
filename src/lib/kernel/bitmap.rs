@@ -158,15 +158,8 @@ pub unsafe fn bitmap_mark(b: *mut Bitmap, bit_idx: usize) {
     unsafe {
         let idx = elem_idx(bit_idx);
         let mask = bit_mask(bit_idx);
-
-        /* This is equivalent to `b->bits[idx] |= mask' except that it
-        is guaranteed to be atomic on a uniprocessor machine.  See
-        the description of the OR instruction in [IA32-v2b]. */
-        core::arch::asm!(
-            "lock or qword ptr [{bits}], {mask}",
-            bits = in(reg) (*b).bits.add(idx),
-            mask = in(reg) mask,
-        );
+        let cell = &*((*b).bits.add(idx) as *const core::sync::atomic::AtomicU64);
+        cell.fetch_or(mask, core::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -175,15 +168,8 @@ pub unsafe fn bitmap_reset(b: *mut Bitmap, bit_idx: usize) {
     unsafe {
         let idx = elem_idx(bit_idx);
         let mask = bit_mask(bit_idx);
-
-        /* This is equivalent to `b->bits[idx] &= ~mask' except that it
-        is guaranteed to be atomic on a uniprocessor machine.  See
-        the description of the AND instruction in [IA32-v2a]. */
-        core::arch::asm!(
-            "lock and qword ptr [{bits}], {mask}",
-            bits = in(reg) (*b).bits.add(idx),
-            mask = in(reg) !mask,
-        );
+        let cell = &*((*b).bits.add(idx) as *const core::sync::atomic::AtomicU64);
+        cell.fetch_and(!mask, core::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -194,15 +180,8 @@ pub unsafe fn bitmap_flip(b: *mut Bitmap, bit_idx: usize) {
     unsafe {
         let idx = elem_idx(bit_idx);
         let mask = bit_mask(bit_idx);
-
-        /* This is equivalent to `b->bits[idx] ^= mask' except that it
-        is guaranteed to be atomic on a uniprocessor machine.  See
-        the description of the XOR instruction in [IA32-v2b]. */
-        core::arch::asm!(
-            "lock xor qword ptr [{bits}], {mask}",
-            bits = in(reg) (*b).bits.add(idx),
-            mask = in(reg) mask,
-        );
+        let cell = &*((*b).bits.add(idx) as *const core::sync::atomic::AtomicU64);
+        cell.fetch_xor(mask, core::sync::atomic::Ordering::SeqCst);
     }
 }
 

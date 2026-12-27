@@ -15,8 +15,7 @@
 use crate::lib::stdio::Arg;
 use crate::threads::synch::{Lock, lock_acquire, lock_init, lock_release};
 use crate::threads::thread::{
-    PRI_MIN, THREAD_MLFQS, thread_create, thread_get_priority, thread_name,
-    thread_set_priority,
+    PRI_MIN, THREAD_MLFQS, thread_create, thread_get_priority, thread_name, thread_set_priority,
 };
 
 use super::snprintf;

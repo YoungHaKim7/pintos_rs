@@ -5,9 +5,7 @@
 //! `cluster_to_sector` as student TODOs; they are implemented
 //! here per the project spec (KAIST EFILESYS).
 
-use crate::devices::disk::{
-    DISK_SECTOR_SIZE, DiskSector, disk_read, disk_size, disk_write,
-};
+use crate::devices::disk::{DISK_SECTOR_SIZE, DiskSector, disk_read, disk_size, disk_write};
 use crate::filesys::FILESYS_DISK;
 use crate::lib::string::memcpy;
 use crate::threads::malloc::{calloc, free, malloc};
@@ -105,8 +103,10 @@ pub unsafe fn fat_init() {
 pub unsafe fn fat_open() {
     unsafe {
         let fat_fs = FAT_FS;
-        (*fat_fs).fat = calloc((*fat_fs).fat_length as usize, core::mem::size_of::<ClusterT>())
-            as *mut ClusterT;
+        (*fat_fs).fat = calloc(
+            (*fat_fs).fat_length as usize,
+            core::mem::size_of::<ClusterT>(),
+        ) as *mut ClusterT;
         if (*fat_fs).fat.is_null() {
             crate::PANIC!("FAT load failed");
         }
@@ -114,8 +114,7 @@ pub unsafe fn fat_open() {
         /* Load FAT directly from the disk. */
         let buffer = (*fat_fs).fat as *mut u8;
         let mut bytes_read: usize = 0;
-        let fat_size_in_bytes =
-            (*fat_fs).fat_length as usize * core::mem::size_of::<ClusterT>();
+        let fat_size_in_bytes = (*fat_fs).fat_length as usize * core::mem::size_of::<ClusterT>();
         for i in 0..(*fat_fs).bs.fat_sectors {
             let bytes_left = fat_size_in_bytes.saturating_sub(bytes_read);
             if bytes_left >= DISK_SECTOR_SIZE {
@@ -130,7 +129,11 @@ pub unsafe fn fat_open() {
                 if bounce.is_null() {
                     crate::PANIC!("FAT load failed");
                 }
-                disk_read(FILESYS_DISK, ((*fat_fs).bs.fat_start + i) as DiskSector, bounce);
+                disk_read(
+                    FILESYS_DISK,
+                    ((*fat_fs).bs.fat_start + i) as DiskSector,
+                    bounce,
+                );
                 memcpy(buffer.add(bytes_read), bounce, bytes_left);
                 bytes_read += bytes_left;
                 free(bounce);
@@ -148,15 +151,18 @@ pub unsafe fn fat_close() {
         if bounce.is_null() {
             crate::PANIC!("FAT close failed");
         }
-        memcpy(bounce, &raw const (*fat_fs).bs as *const u8, core::mem::size_of::<FatBoot>());
+        memcpy(
+            bounce,
+            &raw const (*fat_fs).bs as *const u8,
+            core::mem::size_of::<FatBoot>(),
+        );
         disk_write(FILESYS_DISK, FAT_BOOT_SECTOR as DiskSector, bounce);
         free(bounce);
 
         /* Write FAT directly to the disk. */
         let buffer = (*fat_fs).fat as *mut u8;
         let mut bytes_wrote: usize = 0;
-        let fat_size_in_bytes =
-            (*fat_fs).fat_length as usize * core::mem::size_of::<ClusterT>();
+        let fat_size_in_bytes = (*fat_fs).fat_length as usize * core::mem::size_of::<ClusterT>();
         for i in 0..(*fat_fs).bs.fat_sectors {
             let bytes_left = fat_size_in_bytes.saturating_sub(bytes_wrote);
             if bytes_left >= DISK_SECTOR_SIZE {
@@ -172,7 +178,11 @@ pub unsafe fn fat_close() {
                     crate::PANIC!("FAT close failed");
                 }
                 memcpy(bounce, buffer.add(bytes_wrote), bytes_left);
-                disk_write(FILESYS_DISK, ((*fat_fs).bs.fat_start + i) as DiskSector, bounce);
+                disk_write(
+                    FILESYS_DISK,
+                    ((*fat_fs).bs.fat_start + i) as DiskSector,
+                    bounce,
+                );
                 bytes_wrote += bytes_left;
                 free(bounce);
             }
@@ -189,8 +199,10 @@ pub unsafe fn fat_create() {
         fat_fs_init();
 
         /* Create FAT table. */
-        (*fat_fs).fat =
-            calloc((*fat_fs).fat_length as usize, core::mem::size_of::<ClusterT>()) as *mut ClusterT;
+        (*fat_fs).fat = calloc(
+            (*fat_fs).fat_length as usize,
+            core::mem::size_of::<ClusterT>(),
+        ) as *mut ClusterT;
         if (*fat_fs).fat.is_null() {
             crate::PANIC!("FAT creation failed");
         }
@@ -203,11 +215,7 @@ pub unsafe fn fat_create() {
         if buf.is_null() {
             crate::PANIC!("FAT create failed due to OOM");
         }
-        disk_write(
-            FILESYS_DISK,
-            cluster_to_sector(ROOT_DIR_CLUSTER),
-            buf,
-        );
+        disk_write(FILESYS_DISK, cluster_to_sector(ROOT_DIR_CLUSTER), buf);
         free(buf);
     }
 }
@@ -336,9 +344,7 @@ pub unsafe fn fat_get(clst: ClusterT) -> ClusterT {
 
 /* Convert a cluster # to a sector number. */
 pub unsafe fn cluster_to_sector(clst: ClusterT) -> DiskSector {
-    unsafe {
-        (*FAT_FS).data_start + (clst - 1) * SECTORS_PER_CLUSTER
-    }
+    unsafe { (*FAT_FS).data_start + (clst - 1) * SECTORS_PER_CLUSTER }
 }
 
 /* Convert a sector number back to its cluster # (inverse of

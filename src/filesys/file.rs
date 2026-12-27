@@ -11,7 +11,7 @@ use crate::threads::malloc::{calloc, free};
 pub struct File {
     pub inode: *mut crate::filesys::inode::Inode, /* File's inode. */
     pub pos: i32,                                 /* Current position. */
-    pub deny_write: bool, /* Has file_deny_write() been called? */
+    pub deny_write: bool,                         /* Has file_deny_write() been called? */
 }
 
 /* Opens a file for the given INODE, of which it takes ownership,

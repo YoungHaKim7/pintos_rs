@@ -7,31 +7,34 @@
 //! the child's thread page.
 
 use crate::filesys::file::{
-    file_close, file_deny_write, file_duplicate, file_length, file_read, file_seek, File,
+    File, file_close, file_deny_write, file_duplicate, file_length, file_read, file_seek,
 };
 use crate::filesys::filesys_open;
 use crate::lib::kernel::list::{
     ListElem, list_begin, list_empty, list_end, list_entry, list_next, list_pop_front,
     list_push_back, list_remove,
 };
-use crate::lib::string::{memcpy, memset, strlen, strlcpy, strtok_r};
 use crate::lib::stdio::Arg;
+use crate::lib::string::{memcpy, memset, strlcpy, strlen, strtok_r};
 use crate::threads::interrupt::{IntrFrame, intr_disable, intr_set_level};
-use crate::threads::loader::{SEL_UCSEG, SEL_UDSEG};
 use crate::threads::malloc::{free, malloc};
 use crate::threads::mmu::{
     is_user_pte, is_writable, pml4_activate, pml4_create, pml4_destroy, pml4_for_each,
     pml4_get_page, pml4_set_page,
 };
-use crate::threads::palloc::{palloc_free_page, palloc_get_page, PAL_USER, PAL_ZERO};
-use crate::threads::synch::{sema_down, sema_init, sema_up, Semaphore};
+use crate::threads::palloc::{PAL_USER, PAL_ZERO, palloc_free_page, palloc_get_page};
+use crate::threads::synch::{Semaphore, sema_down, sema_init, sema_up};
 use crate::threads::thread::{
-    self, Thread, Tid, PRI_DEFAULT, do_iret, thread_current, thread_create, thread_exit,
+    self, PRI_DEFAULT, Thread, Tid, do_iret, thread_create, thread_current, thread_exit,
     thread_name,
 };
 use crate::threads::vaddr::{PGSIZE, USER_STACK, is_user_vaddr};
-use crate::userprog::syscall::{FLAG_IF, FLAG_MBS};
 use crate::userprog::tss::tss_update;
+
+#[cfg(target_arch = "x86_64")]
+const ELF_MACHINE: u16 = 0x3E; /* EM_X86_64 */
+#[cfg(target_arch = "aarch64")]
+const ELF_MACHINE: u16 = 0xB7; /* EM_AARCH64 */
 
 /* Record of a child process, owned by the parent's children
 list.  Freed by the parent in process_wait / process_exit, or by
@@ -139,10 +142,7 @@ pub unsafe fn process_create_initd(file_name: *const u8) -> Tid {
             return thread::TID_ERROR;
         }
         (*info).tid = tid;
-        list_push_back(
-            &raw mut (*thread_current()).children,
-            &raw mut (*info).elem,
-        );
+        list_push_back(&raw mut (*thread_current()).children, &raw mut (*info).elem);
         tid
     }
 }
@@ -300,7 +300,7 @@ unsafe extern "C" fn __do_fork(aux: *mut ()) {
             process_init();
 
             /* The child of fork() returns 0. */
-            if_.R.rax = 0;
+            if_.set_ret(0);
 
             report_exec_result(info, true);
 
@@ -337,11 +337,7 @@ pub unsafe fn process_exec(f_name: *mut u8) -> i32 {
         This is because when the current thread is rescheduled, it
         stores the execution information to the member. */
         let mut _if: IntrFrame = core::mem::zeroed();
-        _if.ds = SEL_UDSEG;
-        _if.es = SEL_UDSEG;
-        _if.ss = SEL_UDSEG;
-        _if.cs = SEL_UCSEG;
-        _if.eflags = FLAG_IF | FLAG_MBS;
+        _if.init_user_mode();
 
         /* We first kill the current context. */
         process_cleanup();
@@ -634,15 +630,12 @@ unsafe fn load(file_name: *mut u8, if_: *mut IntrFrame) -> bool {
             ) != core::mem::size_of::<Elf64Hdr>() as i32
                 || ehdr.e_ident[..7] != *b"\x7fELF\x02\x01\x01"
                 || ehdr.e_type != 2
-                || ehdr.e_machine != 0x3E /* amd64 */
+                || ehdr.e_machine != ELF_MACHINE
                 || ehdr.e_version != 1
                 || ehdr.e_phentsize as usize != core::mem::size_of::<Elf64Phdr>()
                 || ehdr.e_phnum > 1024
             {
-                crate::printf!(
-                    "load: %s: error loading executable\n",
-                    Arg::Raw(*argp)
-                );
+                crate::printf!("load: %s: error loading executable\n", Arg::Raw(*argp));
                 break 'load false;
             }
 
@@ -681,8 +674,7 @@ unsafe fn load(file_name: *mut u8, if_: *mut IntrFrame) -> bool {
                             from disk and zero the rest. */
                             let rb = page_offset + phdr.p_filesz;
                             read_bytes = rb as u32;
-                            zero_bytes = (round_up(page_offset + phdr.p_memsz, PGSIZE) - rb)
-                                as u32;
+                            zero_bytes = (round_up(page_offset + phdr.p_memsz, PGSIZE) - rb) as u32;
                         } else {
                             /* Entirely zero: don't read anything
                             from disk. */
@@ -700,9 +692,7 @@ unsafe fn load(file_name: *mut u8, if_: *mut IntrFrame) -> bool {
                             break 'load false;
                         }
                     }
-                    _ => {
-                        /* Ignore this segment. */
-                    }
+                    _ => { /* Ignore this segment. */ }
                 }
             }
 
@@ -717,7 +707,7 @@ unsafe fn load(file_name: *mut u8, if_: *mut IntrFrame) -> bool {
             }
 
             /* Start address. */
-            (*if_).rip = ehdr.e_entry;
+            (*if_).set_pc(ehdr.e_entry);
 
             /* Deny writes to the running executable. */
             file_deny_write(file);
@@ -838,7 +828,11 @@ unsafe fn load_segment(
                 palloc_free_page(kpage);
                 return false;
             }
-            memset(kpage.add(page_read_bytes as usize), 0, page_zero_bytes as usize);
+            memset(
+                kpage.add(page_read_bytes as usize),
+                0,
+                page_zero_bytes as usize,
+            );
 
             /* Add the page to the process's address space. */
             if !install_page(upage, kpage, writable) {
@@ -866,7 +860,7 @@ unsafe fn setup_stack(if_: *mut IntrFrame) -> bool {
         if !kpage.is_null() {
             success = install_page((USER_STACK - PGSIZE) as *mut u8, kpage, true);
             if success {
-                (*if_).rsp = USER_STACK;
+                (*if_).set_sp(USER_STACK);
             } else {
                 palloc_free_page(kpage);
             }
@@ -918,9 +912,8 @@ unsafe fn setup_arguments(if_: *mut IntrFrame, argv: *const *mut u8, argc: usize
             *(rsp as *mut u64) = 0;
         }
 
-        (*if_).rsp = rsp;
-        (*if_).R.rdi = argc as u64;
-        (*if_).R.rsi = argv_addr;
+        (*if_).set_sp(rsp);
+        (*if_).set_entry_args(argc as u64, argv_addr);
         true
     }
 }

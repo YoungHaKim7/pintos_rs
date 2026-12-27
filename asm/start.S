@@ -15,7 +15,7 @@
 _start = RELOC(bootstrap)
 
 .globl bootstrap
-.func bootstrap
+.type bootstrap, @function
 .code32
 #### bootstrap to the 64bit code.
 bootstrap:
@@ -112,7 +112,6 @@ fill_pdes:
 	push $SEL_KCSEG
 	push %eax
 	lret
-.endfunc
 
 no_long_mode:
 	jmp no_long_mode
@@ -147,11 +146,10 @@ boot_pde2:
 .section .text
 .code64
 .globl entry_64
-.func entry_64
+.type entry_64, @function
 entry_64:
 	#### We will use 0 ~ 0x1000 as boot stack.
 	xor %rbp, %rbp
 	movabs $(LOADER_KERN_BASE + 0x1000), %rsp
 	movabs $main, %rax
 	call *%rax
-.endfunc

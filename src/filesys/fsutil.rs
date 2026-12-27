@@ -13,7 +13,7 @@ use crate::filesys::{filesys_create, filesys_open, filesys_remove};
 use crate::lib::stdio::Arg;
 use crate::printf;
 use crate::threads::malloc::{free, malloc};
-use crate::threads::palloc::{palloc_free_page, palloc_get_page, PAL_ASSERT};
+use crate::threads::palloc::{PAL_ASSERT, palloc_free_page, palloc_get_page};
 
 /* List files in the root directory. */
 pub unsafe fn fsutil_ls(argv: *mut *mut u8) {
@@ -90,7 +90,10 @@ pub unsafe fn fsutil_put(argv: *mut *mut u8) {
         let file_name = *argv.add(1);
         let mut size: i32;
 
-        printf!("Putting '%s' into the file system...\n", Arg::Raw(file_name));
+        printf!(
+            "Putting '%s' into the file system...\n",
+            Arg::Raw(file_name)
+        );
 
         /* Allocate buffer. */
         let buffer = malloc(DISK_SECTOR_SIZE);
@@ -108,11 +111,18 @@ pub unsafe fn fsutil_put(argv: *mut *mut u8) {
         disk_read(src, SECTOR, buffer);
         SECTOR += 1;
         if crate::lib::string::memcmp(buffer, b"PUT\0".as_ptr(), 4) != 0 {
-            crate::PANIC!("%s: missing PUT signature on scratch disk", Arg::Raw(file_name));
+            crate::PANIC!(
+                "%s: missing PUT signature on scratch disk",
+                Arg::Raw(file_name)
+            );
         }
         size = *(buffer.add(4) as *const i32);
         if size < 0 {
-            crate::PANIC!("%s: invalid file size %d", Arg::Raw(file_name), Arg::I(size as i64));
+            crate::PANIC!(
+                "%s: invalid file size %d",
+                Arg::Raw(file_name),
+                Arg::I(size as i64)
+            );
         }
 
         /* Create the destination file. */
@@ -161,7 +171,10 @@ pub unsafe fn fsutil_get(argv: *mut *mut u8) {
         let file_name = *argv.add(1);
         let mut size: i32;
 
-        printf!("Getting '%s' from the file system...\n", Arg::Raw(file_name));
+        printf!(
+            "Getting '%s' from the file system...\n",
+            Arg::Raw(file_name)
+        );
 
         /* Allocate buffer. */
         let buffer = malloc(DISK_SECTOR_SIZE);

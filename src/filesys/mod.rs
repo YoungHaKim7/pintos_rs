@@ -36,7 +36,9 @@ pub unsafe fn filesys_init(format: bool) {
 to disk. */
 pub unsafe fn filesys_done() {
     unsafe {
-        fat::fat_close();
+        if !FILESYS_DISK.is_null() {
+            fat::fat_close();
+        }
     }
 }
 

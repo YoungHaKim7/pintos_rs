@@ -22,7 +22,10 @@ pub unsafe fn test_priority_preempt() {
             Some(simple_thread_func),
             core::ptr::null_mut(),
         );
-        msg("The high-priority thread should have already completed.", &[]);
+        msg(
+            "The high-priority thread should have already completed.",
+            &[],
+        );
     }
 }
 

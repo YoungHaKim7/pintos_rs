@@ -4,6 +4,7 @@
 //! (ready list kept ordered by priority) with priority donation
 //! through acquired locks, and the mlfqs advanced scheduler.
 
+#[cfg(target_arch = "x86_64")]
 use core::arch::global_asm;
 
 use crate::{
@@ -20,7 +21,6 @@ use crate::{
             IntrFrame, IntrLevel, intr_context, intr_disable, intr_enable, intr_get_level,
             intr_yield_on_return,
         },
-        loader::{SEL_KCSEG, SEL_KDSEG},
         palloc::{PAL_ZERO, palloc_free_page, palloc_get_page},
         synch::{Lock, Semaphore, lock_acquire, lock_init, lock_release, sema_down, sema_init},
         vaddr::{PGSIZE, pg_round_down},
@@ -181,11 +181,10 @@ beginning of a page and the stack pointer is somewhere in the
 middle, this locates the current thread. */
 #[inline]
 pub unsafe fn running_thread() -> *mut Thread {
-    unsafe { pg_round_down(crate::intrinsic::rrsp()) as *mut Thread }
+    unsafe { pg_round_down(crate::intrinsic::current_sp()) as *mut Thread }
 }
 
-// Global descriptor table for thread_start.  Because the gdt is
-// set up after thread_init, we first load a temporary gdt.
+#[cfg(target_arch = "x86_64")]
 static mut GDT3: [u64; 3] = [0, 0x00af9a000000ffff, 0x00cf92000000ffff];
 
 /* Initializes the threading system by transforming the code
@@ -205,14 +204,17 @@ pub unsafe fn thread_init() {
     unsafe {
         crate::ASSERT!(intr_get_level() == IntrLevel::Off);
 
-        /* Reload the temporal gdt for the kernel.  This gdt does
-        not include the user context.  The kernel will rebuild the
-        gdt with user context in gdt_init(). */
-        let gdt_ds = crate::intrinsic::DescPtr {
-            size: (core::mem::size_of_val(&GDT3) - 1) as u16,
-            address: GDT3.as_ptr() as u64,
-        };
-        crate::intrinsic::lgdt(&gdt_ds);
+        #[cfg(target_arch = "x86_64")]
+        {
+            /* Reload the temporal gdt for the kernel.  This gdt does
+            not include the user context.  The kernel will rebuild the
+            gdt with user context in gdt_init(). */
+            let gdt_ds = crate::intrinsic::DescPtr {
+                size: (core::mem::size_of_val(&GDT3) - 1) as u16,
+                address: GDT3.as_ptr() as u64,
+            };
+            crate::intrinsic::lgdt(&gdt_ds);
+        }
 
         /* Init the global thread context. */
         lock_init(&raw mut TID_LOCK);
@@ -327,16 +329,12 @@ pub unsafe fn thread_create(
         let tid = allocate_tid();
         (*t).tid = tid;
 
-        /* Call the kernel_thread if it is scheduled.
-        Note) rdi is 1st argument, and rsi is 2nd argument. */
-        (*t).tf.rip = kernel_thread as usize as u64;
-        (*t).tf.R.rdi = function.map(|f| f as usize).unwrap_or(0) as u64;
-        (*t).tf.R.rsi = aux as u64;
-        (*t).tf.ds = SEL_KDSEG;
-        (*t).tf.es = SEL_KDSEG;
-        (*t).tf.ss = SEL_KDSEG;
-        (*t).tf.cs = SEL_KCSEG;
-        (*t).tf.eflags = FLAG_IF;
+        /* Call kernel_thread(function, aux) when scheduled. */
+        (*t).tf.init_kernel_thread(
+            kernel_thread as usize as u64,
+            function.map(|f| f as usize).unwrap_or(0) as u64,
+            aux as u64,
+        );
 
         /* Add to run queue. */
         thread_unblock(t);
@@ -734,7 +732,13 @@ unsafe extern "C" fn idle(aux: *mut ()) {
             between re-enabling interrupts and waiting for the
             next one to occur, wasting as much as one clock tick
             worth of time. */
+            #[cfg(target_arch = "x86_64")]
             core::arch::asm!("sti; hlt", options(preserves_flags, nomem, nostack));
+            #[cfg(target_arch = "aarch64")]
+            core::arch::asm!(
+                "msr daifclr, #2; wfi",
+                options(preserves_flags, nomem, nostack)
+            );
         }
     }
 }
@@ -760,7 +764,15 @@ unsafe fn init_thread(t: *mut Thread, name: *const u8, priority: i32) {
         memset(t as *mut u8, 0, core::mem::size_of::<Thread>());
         (*t).status = ThreadStatus::Blocked;
         strlcpy((*t).name.as_mut_ptr(), name, (*t).name.len());
-        (*t).tf.rsp = t as u64 + PGSIZE - core::mem::size_of::<*mut u8>() as u64;
+        #[cfg(target_arch = "x86_64")]
+        {
+            (*t).tf.rsp = t as u64 + PGSIZE - core::mem::size_of::<*mut u8>() as u64;
+        }
+        #[cfg(target_arch = "aarch64")]
+        {
+            /* Keep SP 16-byte aligned and strictly within the thread's page. */
+            (*t).tf.sp = t as u64 + PGSIZE - 16;
+        }
         (*t).priority = priority;
         (*t).original_priority = priority;
         (*t).nice = 0;
@@ -862,6 +874,7 @@ unsafe fn allocate_tid() -> Tid {
  * rdi (frame) / rdi,rsi (launch).
  * ------------------------------------------------------------------- */
 
+#[cfg(target_arch = "x86_64")]
 global_asm!(
     ".globl __do_iret_asm",
     "__do_iret_asm:",
@@ -899,6 +912,7 @@ pub unsafe fn do_iret(tf: *mut IntrFrame) {
     unsafe { __do_iret_asm(tf) }
 }
 
+#[cfg(target_arch = "x86_64")]
 global_asm!(
     ".globl __thread_launch_asm",
     "__thread_launch_asm:",

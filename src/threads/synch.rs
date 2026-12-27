@@ -171,8 +171,7 @@ pub unsafe fn sema_up(sema: *mut Semaphore) {
                 core::ptr::null_mut(),
             );
             list_remove(max);
-            let t =
-                list_entry::<Thread>(max, core::mem::offset_of!(Thread, elem));
+            let t = list_entry::<Thread>(max, core::mem::offset_of!(Thread, elem));
             thread_unblock(t);
 
             /* If the woken thread has higher priority than the

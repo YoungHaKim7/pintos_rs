@@ -12,7 +12,7 @@
    call intr_handler(), which actually handles the interrupt.
 */
 .section .text
-.func intr_entry
+.type intr_entry, @function
 intr_entry:
 	/* Save caller's registers. */
 	subq $16,%rsp
@@ -63,7 +63,6 @@ intr_entry:
 	movw (%rsp), %es
 	addq $32, %rsp
 	iretq
-.endfunc
 
 /* Interrupt stubs.
 
@@ -100,6 +99,7 @@ intr_entry:
 #define REAL
 
 .section .data
+.p2align 3
 .globl intr_stubs
 intr_stubs:
 
@@ -109,12 +109,11 @@ intr_stubs:
 #define STUB(NUMBER, TYPE)                      \
 .section .text;                                  \
 .globl intr##NUMBER##_stub;                     \
-.func intr##NUMBER##_stub;			\
+.type intr##NUMBER##_stub, @function;		\
 intr##NUMBER##_stub:                            \
 	TYPE;                                   \
 	push $0x##NUMBER;                       \
 	jmp intr_entry;                         \
-.endfunc; \
 .section .data; \
 .quad intr##NUMBER##_stub;
 

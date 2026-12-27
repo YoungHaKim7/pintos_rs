@@ -102,12 +102,7 @@ If successful, returns true, sets *EP to the directory entry if
 EP is non-null, and sets *OFSP to the byte offset of the
 directory entry if OFSP is non-null.
 otherwise, returns false and ignores EP and OFSP. */
-unsafe fn lookup(
-    dir: *const Dir,
-    name: *const u8,
-    ep: *mut DirEntry,
-    ofsp: *mut i32,
-) -> bool {
+unsafe fn lookup(dir: *const Dir, name: *const u8, ep: *mut DirEntry, ofsp: *mut i32) -> bool {
     unsafe {
         let mut e = DirEntry::EMPTY;
         let entry_size = core::mem::size_of::<DirEntry>() as i32;
@@ -116,8 +111,12 @@ unsafe fn lookup(
         crate::ASSERT!(!name.is_null());
 
         let mut ofs: i32 = 0;
-        while inode_read_at((*dir).inode, &raw mut e as *mut DirEntry as *mut u8, entry_size, ofs)
-            == entry_size
+        while inode_read_at(
+            (*dir).inode,
+            &raw mut e as *mut DirEntry as *mut u8,
+            entry_size,
+            ofs,
+        ) == entry_size
         {
             if e.in_use && strcmp(name, e.name.as_ptr()) == 0 {
                 if !ep.is_null() {

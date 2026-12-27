@@ -1,232 +1,341 @@
-//! Port of `devices/serial.c` — 16550A UART driver.
-//!
-//! M0 subset: polling-mode transmission (`init_poll`, `putc_poll`,
-//! `set_serial`) plus the `serial_putc` polling path.  Queue mode
-//! (interrupt-driven TX/RX through `intq`) arrives with the
-//! interrupts/threads milestone.
+//! Serial UART driver for `x86_64` (16550A) and `aarch64` (PL011).
 
-use crate::intrinsic::{inb, outb};
-use crate::threads::interrupt::{IntrLevel, intr_disable, intr_get_level, intr_set_level};
+/* ========================================================================= */
+/*                                  x86_64                                   */
+/* ========================================================================= */
 
-/* Register definitions for the 16550A UART used in PCs.
-The 16550A has a lot more going on than shown here, but this
-is all we need.  Refer to [PC16650D] for hardware information. */
+#[cfg(target_arch = "x86_64")]
+mod arch {
+    use crate::devices::input::{input_full, input_putc};
+    use crate::devices::intq::{intq_empty, intq_full, intq_getc, intq_init, intq_putc};
+    use crate::intrinsic::{inb, outb};
+    use crate::threads::interrupt::{
+        IntrLevel, intr_disable, intr_get_level, intr_register_ext, intr_set_level,
+    };
 
-/* I/O port base address for the first serial port. */
-const IO_BASE: u16 = 0x3f8;
+    const IO_BASE: u16 = 0x3f8;
+    const RBR_REG: u16 = IO_BASE + 0;
+    const THR_REG: u16 = IO_BASE + 0;
+    const IER_REG: u16 = IO_BASE + 1;
+    const LS_REG: u16 = IO_BASE + 0;
+    const MS_REG: u16 = IO_BASE + 1;
+    const IIR_REG: u16 = IO_BASE + 2;
+    const FCR_REG: u16 = IO_BASE + 2;
+    const LCR_REG: u16 = IO_BASE + 3;
+    const MCR_REG: u16 = IO_BASE + 4;
+    const LSR_REG: u16 = IO_BASE + 5;
 
-/* DLAB=0 registers. */
-const RBR_REG: u16 = IO_BASE + 0; /* Receiver Buffer Reg. (read-only). */
-const THR_REG: u16 = IO_BASE + 0; /* Transmitter Holding Reg. (write-only). */
-const IER_REG: u16 = IO_BASE + 1; /* Interrupt Enable Reg.. */
+    const IER_RECV: u8 = 0x01;
+    const IER_XMIT: u8 = 0x02;
+    const LCR_N81: u8 = 0x03;
+    const LCR_DLAB: u8 = 0x80;
+    const MCR_OUT2: u8 = 0x08;
+    const LSR_DR: u8 = 0x01;
+    const LSR_THRE: u8 = 0x20;
 
-/* DLAB=1 registers. */
-const LS_REG: u16 = IO_BASE + 0; /* Divisor Latch (LSB). */
-const MS_REG: u16 = IO_BASE + 1; /* Divisor Latch (MSB). */
-
-/* DLAB-insensitive registers. */
-const IIR_REG: u16 = IO_BASE + 2; /* Interrupt Identification Reg. (read-only) */
-const FCR_REG: u16 = IO_BASE + 2; /* FIFO Control Reg. (write-only). */
-const LCR_REG: u16 = IO_BASE + 3; /* Line Control Register. */
-const MCR_REG: u16 = IO_BASE + 4; /* MODEM Control Register. */
-const LSR_REG: u16 = IO_BASE + 5; /* Line Status Register (read-only). */
-
-/* Interrupt Enable Register bits. */
-const IER_RECV: u8 = 0x01; /* Interrupt when data received. */
-const IER_XMIT: u8 = 0x02; /* Interrupt when transmit finishes. */
-
-/* Line Control Register bits. */
-const LCR_N81: u8 = 0x03; /* No parity, 8 data bits, 1 stop bit. */
-const LCR_DLAB: u8 = 0x80; /* Divisor Latch Access Bit (DLAB). */
-
-/* MODEM Control Register. */
-const MCR_OUT2: u8 = 0x08; /* Output line 2. */
-
-/* Line Status Register. */
-const LSR_DR: u8 = 0x01; /* Data Ready: received data byte is in RBR. */
-const LSR_THRE: u8 = 0x20; /* THR Empty. */
-
-/* Transmission mode. */
-#[derive(PartialEq, Clone, Copy)]
-enum Mode {
-    Uninit,
-    Poll,
-    Queue,
-}
-
-static mut MODE: Mode = Mode::Uninit;
-
-/* Data to be transmitted. */
-static mut TXQ: crate::devices::intq::Intq = crate::devices::intq::Intq::EMPTY;
-
-use crate::devices::input::{input_full, input_putc};
-use crate::devices::intq::{intq_empty, intq_full, intq_getc, intq_init, intq_putc};
-use crate::threads::interrupt::intr_register_ext;
-
-/* Initializes the serial port device for polling mode.
-Polling mode busy-waits for the serial port to become free
-before writing to it.  It's slow, but until interrupts have
-been initialized it's all we can do. */
-unsafe fn init_poll() {
-    unsafe {
-        debug_assert!(MODE == Mode::Uninit);
-        outb(IER_REG, 0); /* Turn off all interrupts. */
-        outb(FCR_REG, 0); /* Disable FIFO. */
-        set_serial(115200); /* 115.2 kbps, N-8-1. */
-        outb(MCR_REG, MCR_OUT2); /* Required to enable interrupts. */
-        intq_init(&raw mut TXQ);
-        MODE = Mode::Poll;
+    #[derive(PartialEq, Clone, Copy)]
+    enum Mode {
+        Uninit,
+        Poll,
+        Queue,
     }
-}
 
-/* Initializes the serial port device for queued interrupt-driven
-I/O.  With interrupt-driven I/O we don't waste CPU time waiting
-for the serial device to become ready. */
-pub fn serial_init_queue() {
-    unsafe {
-        if MODE == Mode::Uninit {
-            init_poll();
+    static mut MODE: Mode = Mode::Uninit;
+    static mut TXQ: crate::devices::intq::Intq = crate::devices::intq::Intq::EMPTY;
+
+    unsafe fn init_poll() {
+        unsafe {
+            debug_assert!(MODE == Mode::Uninit);
+            outb(IER_REG, 0);
+            outb(FCR_REG, 0);
+            set_serial(115200);
+            outb(MCR_REG, MCR_OUT2);
+            intq_init(&raw mut TXQ);
+            MODE = Mode::Poll;
         }
-        debug_assert!(MODE == Mode::Poll);
-
-        intr_register_ext(0x20 + 4, serial_interrupt, b"serial\0".as_ptr());
-        MODE = Mode::Queue;
-        let old_level = intr_disable();
-        write_ier();
-        intr_set_level(old_level);
     }
-}
 
-/* Sends BYTE to the serial port. */
-pub fn serial_putc(byte: u8) {
-    let old_level = intr_disable();
-
-    unsafe {
-        let mode = *core::ptr::addr_of!(MODE);
-        if mode != Mode::Queue {
-            /* If we're not set up for interrupt-driven I/O yet,
-            use dumb polling to transmit a byte. */
-            if mode == Mode::Uninit {
+    pub fn serial_init_queue() {
+        unsafe {
+            if MODE == Mode::Uninit {
                 init_poll();
             }
-            putc_poll(byte);
-        } else {
-            /* Otherwise, queue a byte and update the interrupt
-            enable register. */
-            if old_level == IntrLevel::Off && intq_full(&raw const TXQ) {
-                /* Interrupts are off and the transmit queue is
-                full.  If we wanted to wait for the queue to empty,
-                we'd have to re-enable interrupts.  That's impolite,
-                so we'll send a character via polling instead. */
+            debug_assert!(MODE == Mode::Poll);
+
+            intr_register_ext(0x20 + 4, serial_interrupt, b"serial\0".as_ptr());
+            MODE = Mode::Queue;
+            let old_level = intr_disable();
+            write_ier();
+            intr_set_level(old_level);
+        }
+    }
+
+    pub fn serial_putc(byte: u8) {
+        let old_level = intr_disable();
+
+        unsafe {
+            let mode = *core::ptr::addr_of!(MODE);
+            if mode != Mode::Queue {
+                if mode == Mode::Uninit {
+                    init_poll();
+                }
+                putc_poll(byte);
+            } else {
+                if old_level == IntrLevel::Off && intq_full(&raw const TXQ) {
+                    putc_poll(intq_getc(&raw mut TXQ));
+                }
+
+                intq_putc(&raw mut TXQ, byte);
+                write_ier();
+            }
+        }
+
+        intr_set_level(old_level);
+    }
+
+    pub fn serial_flush() {
+        let old_level = intr_disable();
+        unsafe {
+            while !intq_empty(&raw const TXQ) {
                 putc_poll(intq_getc(&raw mut TXQ));
             }
+        }
+        intr_set_level(old_level);
+    }
 
-            intq_putc(&raw mut TXQ, byte);
+    pub fn serial_notify() {
+        unsafe {
+            debug_assert!(intr_get_level() == IntrLevel::Off);
+            if MODE == Mode::Queue {
+                write_ier();
+            }
+        }
+    }
+
+    unsafe fn set_serial(bps: i32) {
+        unsafe {
+            let base_rate: i32 = 1843200 / 16;
+            let divisor: u16 = (base_rate / bps) as u16;
+
+            debug_assert!(bps >= 300 && bps <= 115200);
+
+            outb(LCR_REG, LCR_N81 | LCR_DLAB);
+            outb(LS_REG, (divisor & 0xff) as u8);
+            outb(MS_REG, (divisor >> 8) as u8);
+            outb(LCR_REG, LCR_N81);
+        }
+    }
+
+    unsafe fn putc_poll(byte: u8) {
+        unsafe {
+            debug_assert!(intr_get_level() == IntrLevel::Off);
+            while inb(LSR_REG) & LSR_THRE == 0 {
+                continue;
+            }
+            outb(THR_REG, byte);
+        }
+    }
+
+    unsafe fn write_ier() {
+        unsafe {
+            let mut ier: u8 = 0;
+
+            debug_assert!(intr_get_level() == IntrLevel::Off);
+
+            if !intq_empty(&raw const TXQ) {
+                ier |= IER_XMIT;
+            }
+
+            if !input_full() {
+                ier |= IER_RECV;
+            }
+
+            outb(IER_REG, ier);
+        }
+    }
+
+    extern "C" fn serial_interrupt(_f: *mut crate::threads::interrupt::IntrFrame) {
+        unsafe {
+            inb(IIR_REG);
+
+            while !input_full() && inb(LSR_REG) & LSR_DR != 0 {
+                input_putc(inb(RBR_REG));
+            }
+
+            while !intq_empty(&raw const TXQ) && inb(LSR_REG) & LSR_THRE != 0 {
+                outb(THR_REG, intq_getc(&raw mut TXQ));
+            }
+
             write_ier();
         }
     }
-
-    intr_set_level(old_level);
 }
 
-/* Flushes anything in the serial buffer out the port in polling
-mode. */
-pub fn serial_flush() {
-    let old_level = intr_disable();
-    unsafe {
-        while !intq_empty(&raw const TXQ) {
-            putc_poll(intq_getc(&raw mut TXQ));
+/* ========================================================================= */
+/*                                 aarch64                                   */
+/* ========================================================================= */
+
+#[cfg(target_arch = "aarch64")]
+mod arch {
+    use crate::devices::input::{input_full, input_putc};
+    use crate::devices::intq::{intq_empty, intq_full, intq_getc, intq_init, intq_putc};
+    use crate::intrinsic::{mmio_read32, mmio_write32};
+    use crate::threads::interrupt::{
+        IntrLevel, intr_disable, intr_get_level, intr_register_ext, intr_set_level,
+    };
+    use crate::threads::loader::{IRQ_UART0, PL011_PHYS};
+    use crate::threads::vaddr::ptov;
+
+    /* PL011 register offsets. */
+    const UART_DR: u64 = 0x00;
+    const UART_FR: u64 = 0x18;
+    const UART_LCR_H: u64 = 0x2c;
+    const UART_CR: u64 = 0x30;
+    const UART_IMSC: u64 = 0x38;
+    const UART_ICR: u64 = 0x44;
+
+    /* Flag Register bits. */
+    const FR_RXFE: u32 = 1 << 4; /* RX FIFO empty */
+    const FR_TXFF: u32 = 1 << 5; /* TX FIFO full */
+
+    /* Interrupt Mask bits. */
+    const INT_RXIM: u32 = 1 << 4;
+    const INT_TXIM: u32 = 1 << 5;
+
+    #[derive(PartialEq, Clone, Copy)]
+    enum Mode {
+        Uninit,
+        Poll,
+        Queue,
+    }
+
+    static mut MODE: Mode = Mode::Uninit;
+    static mut TXQ: crate::devices::intq::Intq = crate::devices::intq::Intq::EMPTY;
+
+    #[inline]
+    fn uart_base() -> u64 {
+        ptov(PL011_PHYS)
+    }
+
+    unsafe fn init_poll() {
+        unsafe {
+            debug_assert!(MODE == Mode::Uninit);
+            let base = uart_base();
+            mmio_write32(base + UART_CR, 0); /* Disable UART */
+            mmio_write32(base + UART_IMSC, 0); /* Mask all interrupts */
+            mmio_write32(base + UART_ICR, 0x7ff); /* Clear pending interrupts */
+            mmio_write32(base + UART_LCR_H, 0x60); /* 8N1, FIFO disabled */
+            mmio_write32(base + UART_CR, 0x301); /* UARTEN | TXE | RXE */
+            intq_init(&raw mut TXQ);
+            MODE = Mode::Poll;
         }
     }
-    intr_set_level(old_level);
-}
 
-/* The fullness of the input buffer may have changed.  Reassess
-whether we should block receive interrupts.
-Called by the input buffer routines when characters are added
-to or removed from the buffer. */
-pub fn serial_notify() {
-    unsafe {
-        debug_assert!(intr_get_level() == IntrLevel::Off);
-        if MODE == Mode::Queue {
-            write_ier();
+    pub fn serial_init_queue() {
+        unsafe {
+            if MODE == Mode::Uninit {
+                init_poll();
+            }
+            debug_assert!(MODE == Mode::Poll);
+
+            intr_register_ext(IRQ_UART0 as u8, serial_interrupt, b"pl011\0".as_ptr());
+            MODE = Mode::Queue;
+            let old_level = intr_disable();
+            write_imsc();
+            intr_set_level(old_level);
+        }
+    }
+
+    pub fn serial_putc(byte: u8) {
+        let old_level = intr_disable();
+
+        unsafe {
+            let mode = *core::ptr::addr_of!(MODE);
+            if mode != Mode::Queue {
+                if mode == Mode::Uninit {
+                    init_poll();
+                }
+                putc_poll(byte);
+            } else {
+                let base = uart_base();
+                /* Fast path: if queue is empty and TX register can accept a byte
+                immediately, write it directly so TX never stalls on edge IRQs. */
+                if intq_empty(&raw const TXQ) && (mmio_read32(base + UART_FR) & FR_TXFF) == 0 {
+                    mmio_write32(base + UART_DR, byte as u32);
+                } else {
+                    if old_level == IntrLevel::Off && intq_full(&raw const TXQ) {
+                        putc_poll(intq_getc(&raw mut TXQ));
+                    }
+                    intq_putc(&raw mut TXQ, byte);
+                    write_imsc();
+                }
+            }
+        }
+
+        intr_set_level(old_level);
+    }
+
+    pub fn serial_flush() {
+        let old_level = intr_disable();
+        unsafe {
+            while !intq_empty(&raw const TXQ) {
+                putc_poll(intq_getc(&raw mut TXQ));
+            }
+        }
+        intr_set_level(old_level);
+    }
+
+    pub fn serial_notify() {
+        unsafe {
+            debug_assert!(intr_get_level() == IntrLevel::Off);
+            if MODE == Mode::Queue {
+                write_imsc();
+            }
+        }
+    }
+
+    unsafe fn putc_poll(byte: u8) {
+        unsafe {
+            debug_assert!(intr_get_level() == IntrLevel::Off);
+            let base = uart_base();
+            while (mmio_read32(base + UART_FR) & FR_TXFF) != 0 {
+                core::hint::spin_loop();
+            }
+            mmio_write32(base + UART_DR, byte as u32);
+        }
+    }
+
+    unsafe fn write_imsc() {
+        unsafe {
+            debug_assert!(intr_get_level() == IntrLevel::Off);
+            let mut mask = 0u32;
+            if !intq_empty(&raw const TXQ) {
+                mask |= INT_TXIM;
+            }
+            if !input_full() {
+                mask |= INT_RXIM;
+            }
+            mmio_write32(uart_base() + UART_IMSC, mask);
+        }
+    }
+
+    extern "C" fn serial_interrupt(_f: *mut crate::threads::interrupt::IntrFrame) {
+        unsafe {
+            let base = uart_base();
+
+            while !input_full() && (mmio_read32(base + UART_FR) & FR_RXFE) == 0 {
+                let ch = (mmio_read32(base + UART_DR) & 0xff) as u8;
+                input_putc(ch);
+            }
+
+            while !intq_empty(&raw const TXQ) && (mmio_read32(base + UART_FR) & FR_TXFF) == 0 {
+                mmio_write32(base + UART_DR, intq_getc(&raw mut TXQ) as u32);
+            }
+
+            mmio_write32(base + UART_ICR, INT_RXIM | INT_TXIM);
+            write_imsc();
         }
     }
 }
 
-/* Configures the serial port for BPS bits per second. */
-unsafe fn set_serial(bps: i32) {
-    unsafe {
-        let base_rate: i32 = 1843200 / 16; /* Base rate of 16550A, in Hz. */
-        let divisor: u16 = (base_rate / bps) as u16;
-
-        debug_assert!(bps >= 300 && bps <= 115200);
-
-        /* Enable DLAB and set data rate. */
-        outb(LCR_REG, LCR_N81 | LCR_DLAB);
-        outb(LS_REG, (divisor & 0xff) as u8);
-        outb(MS_REG, (divisor >> 8) as u8);
-
-        /* Reset DLAB. */
-        outb(LCR_REG, LCR_N81);
-    }
-}
-
-/* Polls the serial port until it's ready, and then transmits BYTE. */
-unsafe fn putc_poll(byte: u8) {
-    unsafe {
-        debug_assert!(intr_get_level() == IntrLevel::Off);
-        while inb(LSR_REG) & LSR_THRE == 0 {
-            continue;
-        }
-        outb(THR_REG, byte);
-    }
-}
-
-/* Update interrupt enable register. */
-unsafe fn write_ier() {
-    unsafe {
-        let mut ier: u8 = 0;
-
-        debug_assert!(intr_get_level() == IntrLevel::Off);
-
-        /* Enable transmit interrupt if we have any characters to
-        transmit. */
-        if !intq_empty(&raw const TXQ) {
-            ier |= IER_XMIT;
-        }
-
-        /* Enable receive interrupt if we have room to store any
-        characters we receive. */
-        if !input_full() {
-            ier |= IER_RECV;
-        }
-
-        outb(IER_REG, ier);
-    }
-}
-
-/* Serial interrupt handler. */
-extern "C" fn serial_interrupt(_f: *mut crate::threads::interrupt::IntrFrame) {
-    unsafe {
-        /* Inquire about interrupt in UART.  Without this, we can
-        occasionally miss an interrupt running under QEMU. */
-        inb(IIR_REG);
-
-        /* As long as we have room to receive a byte, and the
-        hardware has a byte for us, receive a byte. */
-        while !input_full() && inb(LSR_REG) & LSR_DR != 0 {
-            input_putc(inb(RBR_REG));
-        }
-
-        /* As long as we have a byte to transmit, and the hardware
-        is ready to accept a byte for transmission, transmit a
-        byte. */
-        while !intq_empty(&raw const TXQ) && inb(LSR_REG) & LSR_THRE != 0 {
-            outb(THR_REG, intq_getc(&raw mut TXQ));
-        }
-
-        /* Update interrupt enable register based on queue status. */
-        write_ier();
-    }
-}
+pub use arch::*;

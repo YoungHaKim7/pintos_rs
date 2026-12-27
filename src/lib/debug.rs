@@ -55,7 +55,10 @@ pub fn debug_backtrace() {
 
     unsafe {
         let mut frame: *mut *mut *mut u8;
+        #[cfg(target_arch = "x86_64")]
         core::arch::asm!("mov {0}, rbp", out(reg) frame, options(nomem, nostack, preserves_flags));
+        #[cfg(target_arch = "aarch64")]
+        core::arch::asm!("mov {0}, x29", out(reg) frame, options(nomem, nostack, preserves_flags));
 
         vprintf("Call stack:", &[]);
         while !frame.is_null() && !(*frame).is_null() {

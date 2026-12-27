@@ -36,12 +36,14 @@ unsafe fn test_sleep(thread_cnt: i32, iterations: i32) {
             &[Arg::I(thread_cnt as i64), Arg::I(iterations as i64)],
         );
         msg("Each thread sleeps 10 ticks each time.", &[]);
-        msg("Within an iteration, all threads should wake up on the same tick.", &[]);
+        msg(
+            "Within an iteration, all threads should wake up on the same tick.",
+            &[],
+        );
 
         /* Allocate memory. */
-        let output = malloc(
-            core::mem::size_of::<i32>() * (iterations * thread_cnt * 2) as usize,
-        ) as *mut i32;
+        let output = malloc(core::mem::size_of::<i32>() * (iterations * thread_cnt * 2) as usize)
+            as *mut i32;
         if output.is_null() {
             crate::PANIC!("couldn't allocate memory for test");
         }
@@ -57,7 +59,12 @@ unsafe fn test_sleep(thread_cnt: i32, iterations: i32) {
         for i in 0..thread_cnt {
             let mut name = [0u8; 16];
             snprintf(&mut name, "thread %d", &[Arg::I(i as i64)]);
-            thread_create(name.as_ptr(), PRI_DEFAULT, Some(sleeper), &raw mut test as *mut ());
+            thread_create(
+                name.as_ptr(),
+                PRI_DEFAULT,
+                Some(sleeper),
+                &raw mut test as *mut (),
+            );
         }
 
         /* Wait long enough for all the threads to finish. */

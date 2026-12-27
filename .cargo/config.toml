@@ -1,6 +1,5 @@
 [build]
-target = "targets/x86_64-pintos.json"
+target = "aarch64-unknown-none"
 
-[unstable]
-build-std = ["core"]
-json-target-spec = true
+[target.aarch64-unknown-none]
+linker = "rust-lld"

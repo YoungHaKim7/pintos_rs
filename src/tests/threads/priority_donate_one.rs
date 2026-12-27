@@ -50,8 +50,14 @@ pub unsafe fn test_priority_donate_one() {
             ],
         );
         lock_release(&raw mut lock);
-        msg("acquire2, acquire1 must already have finished, in that order.", &[]);
-        msg("This should be the last line before finishing this test.", &[]);
+        msg(
+            "acquire2, acquire1 must already have finished, in that order.",
+            &[],
+        );
+        msg(
+            "This should be the last line before finishing this test.",
+            &[],
+        );
     }
 }
 

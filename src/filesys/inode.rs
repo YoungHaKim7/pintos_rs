@@ -26,9 +26,9 @@ pub const INODE_MAGIC: u32 = 0x494E_4F44;
 Must be exactly DISK_SECTOR_SIZE bytes long. */
 #[repr(C)]
 pub struct InodeDisk {
-    pub start: DiskSector, /* First data sector. */
-    pub length: i32,       /* File size in bytes. */
-    pub magic: u32,        /* Magic number. */
+    pub start: DiskSector,  /* First data sector. */
+    pub length: i32,        /* File size in bytes. */
+    pub magic: u32,         /* Magic number. */
     pub unused: [u32; 125], /* Not used. */
 }
 
@@ -44,12 +44,12 @@ fn bytes_to_sectors(size: i32) -> usize {
 /* In-memory inode. */
 #[repr(C)]
 pub struct Inode {
-    pub elem: ListElem,    /* Element in inode list. */
-    pub sector: DiskSector, /* Sector number of disk location. */
-    pub open_cnt: i32,     /* Number of openers. */
-    pub removed: bool,     /* True if deleted, false otherwise. */
+    pub elem: ListElem,      /* Element in inode list. */
+    pub sector: DiskSector,  /* Sector number of disk location. */
+    pub open_cnt: i32,       /* Number of openers. */
+    pub removed: bool,       /* True if deleted, false otherwise. */
     pub deny_write_cnt: i32, /* 0: writes ok, >0: deny writes. */
-    pub data: InodeDisk,   /* Inode content. */
+    pub data: InodeDisk,     /* Inode content. */
 }
 
 pub const INODE_ELEM_OFFSET: usize = core::mem::offset_of!(Inode, elem);
@@ -241,12 +241,7 @@ pub unsafe fn inode_remove(inode: *mut Inode) {
 OFFSET.
 Returns the number of bytes actually read, which may be less
 than SIZE if an error occurs or end of file is reached. */
-pub unsafe fn inode_read_at(
-    inode: *mut Inode,
-    buffer_: *mut u8,
-    size: i32,
-    offset: i32,
-) -> i32 {
+pub unsafe fn inode_read_at(inode: *mut Inode, buffer_: *mut u8, size: i32, offset: i32) -> i32 {
     unsafe {
         let buffer = buffer_;
         let mut bytes_read: i32 = 0;
@@ -264,7 +259,11 @@ pub unsafe fn inode_read_at(
             of the two. */
             let inode_left = inode_length(inode) - offset;
             let sector_left = (DISK_SECTOR_SIZE - sector_ofs) as i32;
-            let min_left = if inode_left < sector_left { inode_left } else { sector_left };
+            let min_left = if inode_left < sector_left {
+                inode_left
+            } else {
+                sector_left
+            };
 
             /* Number of bytes to actually copy out of this
             sector. */
@@ -308,12 +307,7 @@ pub unsafe fn inode_read_at(
 /* Writes SIZE bytes from BUFFER into INODE, starting at OFFSET.
 Returns the number of bytes actually written, which may be less
 than SIZE if end of file is reached or an error occurs. */
-pub unsafe fn inode_write_at(
-    inode: *mut Inode,
-    buffer_: *const u8,
-    size: i32,
-    offset: i32,
-) -> i32 {
+pub unsafe fn inode_write_at(inode: *mut Inode, buffer_: *const u8, size: i32, offset: i32) -> i32 {
     unsafe {
         let buffer = buffer_;
         let mut bytes_written: i32 = 0;
@@ -333,7 +327,11 @@ pub unsafe fn inode_write_at(
 
             let inode_left = inode_length(inode) - offset;
             let sector_left = (DISK_SECTOR_SIZE - sector_ofs) as i32;
-            let min_left = if inode_left < sector_left { inode_left } else { sector_left };
+            let min_left = if inode_left < sector_left {
+                inode_left
+            } else {
+                sector_left
+            };
 
             let chunk_size = if size < min_left { size } else { min_left };
             if chunk_size <= 0 {
